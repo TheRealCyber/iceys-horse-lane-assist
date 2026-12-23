@@ -1,7 +1,6 @@
 package icey.laneassist.path;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -15,11 +14,11 @@ import java.util.Set;
  * sections of ramp blocks (slabs, stairs) and missing blocks can be crossed
  * (inclines, bridges, gates, road material changes).</p>
  *
- * <p>At a junction each branch is also probed for how far it continues as an
- * uninterrupted path; a branch that soon runs into slabs/planks or a dead end
- * scores worse than one that keeps going. When the two best branches score
- * almost the same the junction is flagged as ambiguous so the rider can be
- * asked which way to go.</p>
+ * <p>At a junction each branch is probed for how far it continues. Branches
+ * that fall well short of the best one are dropped (slab/plank-marked
+ * offshoots, dead ends, bumps that are not ramps), and among the remaining
+ * roads the straightest one wins. If two equally good roads are equally
+ * straight the junction is flagged as ambiguous so the rider can be asked.</p>
  */
 public final class LanePath {
 
@@ -57,11 +56,11 @@ public final class LanePath {
     /** Limits for one trace. */
     public record TraceOptions(int maxSteps, int gapBridgeBlocks, int rampBudget,
                                double maxStepUp, double maxStepDown,
-                               int continuityProbe, double continuityWeight,
-                               double straightnessWeight, double ambiguityMargin) {}
+                               int continuityProbe, double continuityTolerance,
+                               double ambiguityMargin) {}
 
     /** One way out of a junction. */
-    public record Branch(GridPos pos, float yaw, int continuity, double score) {}
+    public record Branch(GridPos pos, float yaw, int continuity) {}
 
     /** The first junction that needed a decision, if any. */
     public record Junction(int chainIndex, GridPos at, List<Branch> branches, boolean ambiguous) {}
@@ -101,20 +100,39 @@ public final class LanePath {
                 }
             } else {
                 if (branches.size() >= 2) {
-                    // Only branches that actually continue as a road count as
-                    // options; the edge of a road should not look like a fork.
-                    List<Branch> viable = branches.stream()
-                            .filter(branch -> branch.continuity() >= 1)
-                            .toList();
-                    if (viable.size() >= 2) {
-                        boolean ambiguous = isAmbiguous(viable, options.ambiguityMargin());
+                    Branch best = null;
+                    double bestStraight = -2.0D;
+                    double secondStraight = -2.0D;
+                    int maxContinuity = 0;
+                    for (Branch branch : branches) {
+                        maxContinuity = Math.max(maxContinuity, branch.continuity());
+                    }
+                    for (Branch branch : branches) {
+                        if (branch.continuity() < maxContinuity - options.continuityTolerance()) {
+                            continue;
+                        }
+                        double straight = straightnessOf(branch.yaw(), dirX, dirZ);
+                        if (straight > bestStraight) {
+                            secondStraight = bestStraight;
+                            bestStraight = straight;
+                            best = branch;
+                        } else if (straight > secondStraight) {
+                            secondStraight = straight;
+                        }
+                    }
+
+                    long viable = branches.stream().filter(branch -> branch.continuity() >= 1).count();
+                    if (viable >= 2 && best != null) {
+                        boolean ambiguous = bestStraight - secondStraight < options.ambiguityMargin();
                         // Keep looking until an actually ambiguous junction is found.
                         if (junction == null || (!junction.ambiguous() && ambiguous)) {
                             junction = new Junction(chain.size() - 1, current, branches, ambiguous);
                         }
                     }
+                    next = best != null ? best.pos() : branches.getFirst().pos();
+                } else {
+                    next = branches.getFirst().pos();
                 }
-                next = branches.getFirst().pos();
             }
 
             double stepX = next.x() - current.x();
@@ -138,8 +156,8 @@ public final class LanePath {
                                          int rampRun, TraceOptions options) {
         List<Branch> result = new ArrayList<>();
         for (int[] dir : DIRS) {
-            Branch best = null;
-            double bestScore = Double.NEGATIVE_INFINITY;
+            GridPos best = null;
+            double bestStraight = Double.NEGATIVE_INFINITY;
             for (int dy : new int[]{0, 1, -1}) {
                 GridPos candidate = current.offset(dir[0], dy, dir[1]);
                 if (visited.contains(candidate)) {
@@ -162,42 +180,27 @@ public final class LanePath {
                 if (straightness < -0.5D) {
                     continue;
                 }
-                // Continuity is only needed to break ties, filled in below.
-                double score = straightness * options.straightnessWeight();
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = new Branch(candidate, yawOf(dir[0], dir[1]), 0, score);
+                if (straightness > bestStraight) {
+                    bestStraight = straightness;
+                    best = candidate;
                 }
             }
             if (best != null) {
-                result.add(best);
+                double branchX = -Math.sin(Math.toRadians(yawOf(dir[0], dir[1])));
+                double branchZ = Math.cos(Math.toRadians(yawOf(dir[0], dir[1])));
+                int continuity = continuityRun(view, best, branchX, branchZ, options);
+                result.add(new Branch(best, yawOf(dir[0], dir[1]), continuity));
             }
-        }
-
-        if (result.size() >= 2) {
-            List<Branch> scored = new ArrayList<>(result.size());
-            for (Branch branch : result) {
-                double branchX = -Math.sin(Math.toRadians(branch.yaw()));
-                double branchZ = Math.cos(Math.toRadians(branch.yaw()));
-                int continuity = view.isPath(branch.pos())
-                        ? continuityRun(view, branch.pos(), branchX, branchZ, options)
-                        : 0;
-                double straightness = straightnessOf(branch.yaw(), dirX, dirZ);
-                double score = continuity * options.continuityWeight()
-                        + straightness * options.straightnessWeight();
-                scored.add(new Branch(branch.pos(), branch.yaw(), continuity, score));
-            }
-            scored.sort(Comparator.comparingDouble(Branch::score).reversed());
-            return scored;
         }
         return result;
     }
 
     /**
-     * How many path blocks a branch continues for before hitting anything that
-     * is not a plain path block (slabs, planks, air...) or bending away by more
-     * than 45 degrees per step. {@code dirX/dirZ} is the direction the branch
-     * leaves the junction in.
+     * How far a branch continues before hitting anything that is not a plain
+     * path block (slabs, planks, air...) or bending away by more than 45
+     * degrees per step. Slabs/stairs count as part of the run only while they
+     * lead to a path at a different height (a real ramp) - a bump that returns
+     * to the same level is treated as an interruption (an offshoot marker).
      *
      * <p>The 45 degree limit keeps a probe from turning at the junction and
      * "borrowing" continuity from a neighbouring branch.</p>
@@ -211,13 +214,28 @@ public final class LanePath {
         double cx = dirX;
         double cz = dirZ;
 
+        int rampSteps = 0;
+        int rampSign = 0;
+        double lastPathTop = view.surfaceTop(from);
+        if (!view.isPath(from)) {
+            rampSteps = 1;
+        }
+
         for (int i = 0; i < options.continuityProbe(); i++) {
             double bestScore = Double.NEGATIVE_INFINITY;
             GridPos next = null;
             for (int[] dir : DIRS) {
                 for (int dy : new int[]{0, 1, -1}) {
                     GridPos candidate = current.offset(dir[0], dy, dir[1]);
-                    if (seen.contains(candidate) || !view.isPath(candidate)) {
+                    if (seen.contains(candidate)) {
+                        continue;
+                    }
+                    boolean path = view.isPath(candidate);
+                    boolean ramp = view.isRamp(candidate);
+                    if (!path && !ramp) {
+                        continue;
+                    }
+                    if (!path && rampSteps >= options.rampBudget()) {
                         continue;
                     }
                     double delta = view.surfaceTop(candidate) - view.surfaceTop(current);
@@ -235,8 +253,27 @@ public final class LanePath {
             if (next == null || bestScore < 0.5D) {
                 break;
             }
+
+            double top = view.surfaceTop(next);
+            if (view.isPath(next)) {
+                if (rampSteps > 0) {
+                    int sign = (int) Math.signum(top - lastPathTop);
+                    if (rampSign != 0 && sign * rampSign <= 0) {
+                        break; // bump or marker, not a ramp
+                    }
+                    rampSteps = 0;
+                    rampSign = 0;
+                }
+                lastPathTop = top;
+            } else {
+                if (rampSteps == 0) {
+                    rampSign = (int) Math.signum(top - lastPathTop);
+                }
+                rampSteps++;
+            }
             run++;
             seen.add(next);
+
             double stepX = next.x() - current.x();
             double stepZ = next.z() - current.z();
             double length = Math.hypot(stepX, stepZ);
@@ -247,11 +284,6 @@ public final class LanePath {
             current = next;
         }
         return run;
-    }
-
-    private static boolean isAmbiguous(List<Branch> branches, double margin) {
-        return branches.size() >= 2
-                && branches.get(0).score() - branches.get(1).score() < margin;
     }
 
     private static double straightnessOf(float yaw, double dirX, double dirZ) {

@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LanePathTest {
 
     private static final LanePath.TraceOptions OPTIONS =
-            new LanePath.TraceOptions(8, 0, 4, 1.0D, 2.0D, 8, 1.0D, 2.0D, 0.3D);
+            new LanePath.TraceOptions(8, 0, 4, 1.0D, 2.0D, 8, 2.0D, 0.15D);
 
     /** Rows are z, characters are x, '#' is a path block, all at y = 0. */
     private static LanePath.PathView grid(String... rows) {
@@ -104,7 +104,7 @@ class LanePathTest {
         LanePath.PathView view = grid("##..##");
         List<LanePath.GridPos> chain = LanePath.trace(
                 view, new LanePath.GridPos(0, 0, 0), EAST,
-                new LanePath.TraceOptions(8, 2, 4, 1.0D, 2.0D, 8, 1.0D, 2.0D, 0.3D)).chain();
+                new LanePath.TraceOptions(8, 2, 4, 1.0D, 2.0D, 8, 2.0D, 0.15D)).chain();
 
         assertTrue(chain.contains(new LanePath.GridPos(4, 0, 0)));
     }
@@ -180,7 +180,7 @@ class LanePathTest {
 
         List<LanePath.GridPos> chain = LanePath.trace(
                 view, new LanePath.GridPos(0, 0, 0), EAST,
-                new LanePath.TraceOptions(8, 0, 2, 1.0D, 2.0D, 8, 1.0D, 2.0D, 0.3D)).chain();
+                new LanePath.TraceOptions(8, 0, 2, 1.0D, 2.0D, 8, 2.0D, 0.15D)).chain();
 
         assertEquals(3, chain.size());
     }
@@ -203,6 +203,25 @@ class LanePathTest {
 
         assertTrue(chain.contains(new LanePath.GridPos(5, 0, 0)));
         assertFalse(chain.contains(new LanePath.GridPos(3, 0, 1)));
+    }
+
+    @Test
+    void keepsStraightRampOnAWideRoad() {
+        TestView view = new TestView();
+        for (int x = 0; x <= 2; x++) {
+            for (int z = 0; z <= 2; z++) {
+                view.paths.add(new LanePath.GridPos(x, 0, z));
+            }
+        }
+        view.ramps.add(new LanePath.GridPos(3, 1, 1));
+        for (int x = 4; x <= 6; x++) {
+            view.paths.add(new LanePath.GridPos(x, 1, 1));
+        }
+
+        List<LanePath.GridPos> chain = LanePath.trace(
+                view, new LanePath.GridPos(0, 0, 1), EAST, OPTIONS).chain();
+
+        assertTrue(chain.contains(new LanePath.GridPos(3, 1, 1)));
     }
 
     @Test

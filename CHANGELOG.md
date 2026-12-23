@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Fixed the ramp regression from 0.3.0: the continuity probe now follows slab/stair ramps (monotonic height change) instead of treating them as interruptions, so a straight ramp is no longer abandoned and the horse stops circling at it.
+- Junction choice reworked: a branch must continue nearly as far as the best road to be considered, then the straightest one wins. Bump-like slab rows (same level before and after) count as offshoot markers, not ramps.
+- Intersection hold is less eager: it will not re-trigger within 3 blocks of the last hold, and junctions are ignored for 60 ticks after resuming.
+- Stuck release: if the horse makes no progress for 40 ticks while lane assist is steering, it lets go instead of pushing forever.
+- Much more logging with `debugLog: true`: arm/disarm, engage/release reasons, hold start/end, corner shifts, and a once-a-second snapshot with the chain, target, yaw error, junction and every branch (position, yaw, continuity).
+
 ## 0.3.0
 
 - Junction branch choice now probes each branch for continuity: a road that keeps going as path beats one that is interrupted by slab/plank markers or a dead end. Branch score combines continuity and straightness.

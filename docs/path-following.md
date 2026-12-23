@@ -45,10 +45,12 @@ checked at the horse's feet and one block below.
 
 Why this shape:
 
-- **Junctions**: each branch is scored as `continuity * continuityWeight + straightness * straightnessWeight`.
-  Continuity is how many path blocks the branch keeps for up to `continuityProbeBlocks` - a branch that runs
-  into slab markers, planks or a dead end scores low, an uninterrupted road scores high. Straightness is the
-  dot product with the current heading, so equal roads keep the horse straight.
+- **Junctions**: each branch is probed for continuity (how far it keeps going as path, up to
+  `continuityProbeBlocks`). Branches more than `continuityTolerance` blocks shorter
+  than the best one are dropped - that removes slab/plank-marked offshoots and dead ends. Among the remaining
+  roads the straightest one (dot product with the current heading) wins. Slab/stair rows are crossed by the
+  probe only while the height keeps changing in one direction (a real ramp); a bump that returns to the same
+  level is an offshoot marker and interrupts continuity.
 - **Corners**: when the straight neighbour disappears, the only continuation is around the bend, so the chain
   turns with the path and the direction updates with it.
 - **Gaps**: if no neighbour exists, the trace tries to jump 2..`gapBridgeBlocks + 1` blocks straight ahead, which

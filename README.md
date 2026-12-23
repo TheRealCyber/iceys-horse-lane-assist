@@ -66,13 +66,13 @@ While armed, lane assist engages by itself when the horse is cruising on a path.
 | `cornerRestoreTicks` | `30` | Straight ticks before restoring the gear |
 | `cornerShiftCooldownTicks` | `8` | Ticks between automatic shifts |
 | `continuityProbeBlocks` | `8` | How far each junction branch is probed for continuous path |
-| `continuityWeight` | `1.0` | Weight of branch continuity at junctions |
-| `straightnessWeight` | `1.5` | Weight of keeping the current heading at junctions |
-| `ambiguityMargin` | `0.3` | Score gap under which a junction is ambiguous |
+| `continuityTolerance` | `2.0` | How much shorter than the best road a branch may be and still be considered |
+| `ambiguityMargin` | `0.15` | Straightness gap under which a junction is ambiguous |
 | `intersectionHold` | `true` | Stop and ask the rider at ambiguous junctions |
 | `intersectionLookaheadBlocks` | `3` | How close an ambiguous junction must be to trigger the hold |
 | `intersectionTimeoutTicks` | `100` | Ticks to wait before picking the best road |
 | `intersectionAlignDegrees` | `25.0` | How closely the rider must look at a road to pick it |
+| `stuckReleaseTicks` | `40` | Ticks without progress before lane assist lets go |
 | `debugParticles` | `false` | Draw the traced path in the world |
 | `debugLog` | `false` | Log lane state once a second while engaged |
 | `showMessages` | `true` | Show action bar feedback |
