@@ -8,6 +8,8 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -24,7 +26,10 @@ public final class PathProbe {
     private PathProbe() {}
 
     public static boolean isPath(Level level, BlockPos pos) {
-        return level.getBlockState(pos).is(PATH_BLOCKS);
+        BlockState state = level.getBlockState(pos);
+        // dirt_path is checked directly as well: on a multiplayer server the
+        // client-side mod's block tag is not sent to the client by the server.
+        return state.is(Blocks.DIRT_PATH) || state.is(PATH_BLOCKS);
     }
 
     /** The path block under the horse, or {@code null} when it is not on a path. */

@@ -124,7 +124,11 @@ public final class LaneAssistController {
         boolean cruise = data.bh_getGaitGear() > 0;
         boolean ready = armed && (!cfg.requireCruise || cruise) && graceTicks > 0;
         if (!ready) {
+            boolean wasEngaged = engaged;
             disengage(horse);
+            if (wasEngaged) {
+                message(mc, "message.iceys-horse-lane-assist.lost");
+            }
             return;
         }
 
@@ -150,12 +154,25 @@ public final class LaneAssistController {
         float desired = LaneFollower.desiredYaw(
                 horse.getX(), horse.getZ(), target.x(), target.z());
         float maxStep = LaneFollower.maxTurnPerTick(gait);
+        boolean wasEngaged = engaged;
         steerYaw = LaneFollower.approachYaw(horse.getYRot(), desired, maxStep);
         hasSteerYaw = true;
         engaged = true;
+        if (!wasEngaged) {
+            message(mc, "message.iceys-horse-lane-assist.locked");
+        }
 
         float error = Math.abs(LaneFollower.wrapDegrees(desired - horse.getYRot()));
         updateCornerGears(mc, horse, data, cfg, error);
+
+        if (cfg.debugLog && level.getGameTime() % 20L == 0L) {
+            IceysHorseLaneAssist.LOGGER.info(
+                    "[lane] gait={} chain={} start={} target=({}, {}) yaw={} desired={} error={}",
+                    gait, chain.size(), start.toShortString(),
+                    String.format("%.1f", target.x()), String.format("%.1f", target.z()),
+                    String.format("%.1f", horse.getYRot()), String.format("%.1f", desired),
+                    String.format("%.1f", error));
+        }
 
         if (cfg.debugParticles) {
             debugParticles(mc, chain, target, horse.getY());

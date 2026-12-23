@@ -87,6 +87,9 @@ public final class LaneAssistConfig {
         /** Spawn particles along the traced path (dev aid). */
         public boolean debugParticles = false;
 
+        /** Log lane state once a second while engaged (dev aid). */
+        public boolean debugLog = false;
+
         public boolean showMessages = true;
     }
 }

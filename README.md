@@ -62,6 +62,7 @@ While armed, lane assist engages by itself when the horse is cruising on a path.
 | `cornerRestoreTicks` | `30` | Straight ticks before restoring the gear |
 | `cornerShiftCooldownTicks` | `8` | Ticks between automatic shifts |
 | `debugParticles` | `false` | Draw the traced path in the world |
+| `debugLog` | `false` | Log lane state once a second while engaged |
 | `showMessages` | `true` | Show action bar feedback |
 
 What counts as a path is data-driven through the block tag
