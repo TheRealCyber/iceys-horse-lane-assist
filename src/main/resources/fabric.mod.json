@@ -1,0 +1,39 @@
+{
+	"schemaVersion": 1,
+	"id": "iceys-horse-lane-assist",
+	"version": "${version}",
+	"name": "Icey's Horse Lane Assist",
+	"description": "An add-on for Icy's Better Horses: while you cruise on a path block road, your horse keeps itself centred on the lane and turns with it, so you can enjoy the ride from walk to gallop.",
+	"authors": [
+		"TheRealCyber"
+	],
+	"contact": {
+		"homepage": "https://github.com/TheRealCyber/iceys-horse-lane-assist",
+		"sources": "https://github.com/TheRealCyber/iceys-horse-lane-assist",
+		"issues": "https://github.com/TheRealCyber/iceys-horse-lane-assist/issues"
+	},
+	"license": "MIT",
+	"icon": "assets/iceys-horse-lane-assist/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"main": [
+			"icey.laneassist.IceysHorseLaneAssist"
+		],
+		"client": [
+			"icey.laneassist.IceysHorseLaneAssistClient"
+		]
+	},
+	"mixins": [
+		"iceys-horse-lane-assist.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.19.5",
+		"minecraft": ">=26.3 <26.5",
+		"java": ">=25",
+		"fabric-api": "*",
+		"icys-better-horses": ">=2.1.8"
+	},
+	"suggests": {
+		"modmenu": "*"
+	}
+}

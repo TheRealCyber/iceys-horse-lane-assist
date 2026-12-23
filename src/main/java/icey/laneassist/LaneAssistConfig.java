@@ -1,0 +1,92 @@
+package icey.laneassist;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Simple JSON config. Values are plain fields on {@link Data} so Gson can
+ * round-trip them without any registry.
+ */
+public final class LaneAssistConfig {
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Path FILE = FabricLoader.getInstance().getConfigDir()
+            .resolve("iceys-horse-lane-assist.json");
+
+    private static Data data = new Data();
+
+    private LaneAssistConfig() {}
+
+    public static Data get() {
+        return data;
+    }
+
+    public static void load() {
+        try {
+            if (Files.exists(FILE)) {
+                try (Reader reader = Files.newBufferedReader(FILE)) {
+                    Data loaded = GSON.fromJson(reader, Data.class);
+                    if (loaded != null) {
+                        data = loaded;
+                    }
+                }
+            } else {
+                save();
+            }
+        } catch (Exception exception) {
+            IceysHorseLaneAssist.LOGGER.warn("Could not read {}, using defaults", FILE, exception);
+        }
+    }
+
+    public static void save() {
+        try {
+            Files.createDirectories(FILE.getParent());
+            try (Writer writer = Files.newBufferedWriter(FILE)) {
+                GSON.toJson(data, writer);
+            }
+        } catch (Exception exception) {
+            IceysHorseLaneAssist.LOGGER.warn("Could not write {}", FILE, exception);
+        }
+    }
+
+    public static final class Data {
+
+        /** Only steer while a gait gear is selected (the cruise control is on). */
+        public boolean requireCruise = true;
+
+        /** How many path blocks ahead the horse aims for. */
+        public int lookaheadBlocks = 4;
+
+        /** How far the path is traced every tick. */
+        public int scanLengthBlocks = 12;
+
+        /** Ticks the horse may stay off the path (corner cutting, gaps) before releasing. */
+        public int pathGraceTicks = 15;
+
+        /** How many blocks of missing path the trace may bridge in a straight line. */
+        public int gapBridgeBlocks = 2;
+
+        /** Shift the gait down when a bend is sharper than this. */
+        public boolean cornerGearDown = true;
+
+        public double cornerGearDownAngle = 18.0D;
+        public double cornerStraightenAngle = 8.0D;
+
+        /** Ticks of straight riding before the gear shifted down in a bend is restored. */
+        public int cornerRestoreTicks = 30;
+
+        /** Ticks between automatic gear shifts. */
+        public int cornerShiftCooldownTicks = 8;
+
+        /** Spawn particles along the traced path (dev aid). */
+        public boolean debugParticles = false;
+
+        public boolean showMessages = true;
+    }
+}
