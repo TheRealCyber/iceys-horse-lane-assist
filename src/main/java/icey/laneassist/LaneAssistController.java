@@ -138,11 +138,26 @@ public final class LaneAssistController {
             return;
         }
 
-        LanePath.PathView view = pos ->
-                PathProbe.isPath(level, new BlockPos(pos.x(), pos.y(), pos.z()));
+        LanePath.PathView view = new LanePath.PathView() {
+            @Override
+            public boolean isPath(LanePath.GridPos pos) {
+                return PathProbe.surfaceAt(level, block(pos)) == PathProbe.Surface.PATH;
+            }
+
+            @Override
+            public boolean isRamp(LanePath.GridPos pos) {
+                return PathProbe.surfaceAt(level, block(pos)) == PathProbe.Surface.RAMP;
+            }
+
+            @Override
+            public double surfaceTop(LanePath.GridPos pos) {
+                return PathProbe.surfaceTop(level, block(pos));
+            }
+        };
         LanePath.GridPos gridStart = new LanePath.GridPos(start.getX(), start.getY(), start.getZ());
-        List<LanePath.GridPos> chain = LanePath.trace(
-                view, gridStart, horse.getYRot(), cfg.scanLengthBlocks, cfg.gapBridgeBlocks);
+        List<LanePath.GridPos> chain = LanePath.trace(view, gridStart, horse.getYRot(),
+                new LanePath.TraceOptions(cfg.scanLengthBlocks, cfg.gapBridgeBlocks,
+                        cfg.rampBudgetBlocks, cfg.maxStepUp, cfg.maxStepDown));
         if (chain.size() < 2) {
             disengage(horse);
             return;
@@ -151,8 +166,11 @@ public final class LaneAssistController {
         int gait = data.bh_getGaitGear();
         int lookahead = Math.max(2, cfg.lookaheadBlocks + Math.max(0, gait - 2));
         LanePath.Point target = LanePath.corridorCenter(view, chain, lookahead);
-        float desired = LaneFollower.desiredYaw(
-                horse.getX(), horse.getZ(), target.x(), target.z());
+        double targetDx = target.x() - horse.getX();
+        double targetDz = target.z() - horse.getZ();
+        float desired = targetDx * targetDx + targetDz * targetDz < 0.25D
+                ? horse.getYRot()
+                : LaneFollower.desiredYaw(horse.getX(), horse.getZ(), target.x(), target.z());
         float maxStep = LaneFollower.maxTurnPerTick(gait);
         boolean wasEngaged = engaged;
         steerYaw = LaneFollower.approachYaw(horse.getYRot(), desired, maxStep);
@@ -262,6 +280,10 @@ public final class LaneAssistController {
         }
         mc.level.addParticle(ParticleTypes.END_ROD,
                 target.x(), horseY + 1.2D, target.z(), 0.0D, 0.0D, 0.0D);
+    }
+
+    private static BlockPos block(LanePath.GridPos pos) {
+        return new BlockPos(pos.x(), pos.y(), pos.z());
     }
 
     private static void message(Minecraft mc, String key) {

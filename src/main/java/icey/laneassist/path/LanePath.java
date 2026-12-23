@@ -9,10 +9,10 @@ import java.util.Set;
  * Pure path tracing for lane assist. No Minecraft types, so it can be unit
  * tested on a synthetic grid.
  *
- * <p>The chain follows the connected path blocks ahead of the horse, preferring
- * to keep going straight at junctions and turning when the path turns. Missing
- * path blocks can be bridged in a straight line (bridges, gates, road material
- * changes) up to {@code gapBridgeBlocks}.</p>
+ * <p>The chain follows the connected lane ahead of the horse, preferring to
+ * keep going straight at junctions and turning when the lane turns. Short
+ * sections of ramp blocks (slabs, stairs) and missing blocks can be crossed
+ * (inclines, bridges, gates, road material changes).</p>
  */
 public final class LanePath {
 
@@ -35,7 +35,21 @@ public final class LanePath {
 
     public interface PathView {
         boolean isPath(GridPos pos);
+
+        /** Slab/stair style blocks usable as a ramp between path blocks. */
+        default boolean isRamp(GridPos pos) {
+            return false;
+        }
+
+        /** Top of the block's collision shape, in world Y. */
+        default double surfaceTop(GridPos pos) {
+            return pos.y() + 1.0D;
+        }
     }
+
+    /** Limits for one trace. */
+    public record TraceOptions(int maxSteps, int gapBridgeBlocks, int rampBudget,
+                               double maxStepUp, double maxStepDown) {}
 
     private static final int[][] DIRS = {
             {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}
@@ -44,11 +58,10 @@ public final class LanePath {
     private LanePath() {}
 
     /**
-     * Walk forward from {@code start} along path blocks, following the corridor.
+     * Walk forward from {@code start} along the lane, following the corridor.
      * The first element is always {@code start}.
      */
-    public static List<GridPos> trace(PathView view, GridPos start, float yawDeg,
-                                      int maxSteps, int gapBridgeBlocks) {
+    public static List<GridPos> trace(PathView view, GridPos start, float yawDeg, TraceOptions options) {
         List<GridPos> chain = new ArrayList<>();
         chain.add(start);
         Set<GridPos> visited = new HashSet<>();
@@ -58,10 +71,12 @@ public final class LanePath {
         double dirZ = Math.cos(Math.toRadians(yawDeg));
 
         GridPos current = start;
-        for (int step = 0; step < maxSteps; step++) {
-            GridPos next = bestNeighbour(view, current, visited, dirX, dirZ);
+        int rampRun = 0;
+        for (int step = 0; step < options.maxSteps(); step++) {
+            double currentTop = view.surfaceTop(current);
+            GridPos next = bestNeighbour(view, current, currentTop, visited, dirX, dirZ, rampRun, options);
             if (next == null) {
-                next = jumpGap(view, current, visited, dirX, dirZ, gapBridgeBlocks);
+                next = jumpGap(view, current, currentTop, visited, dirX, dirZ, options);
                 if (next == null) {
                     break;
                 }
@@ -75,6 +90,7 @@ public final class LanePath {
                 dirZ = stepZ / length;
             }
 
+            rampRun = view.isPath(next) ? 0 : rampRun + 1;
             chain.add(next);
             visited.add(next);
             current = next;
@@ -82,51 +98,62 @@ public final class LanePath {
         return chain;
     }
 
-    private static GridPos bestNeighbour(PathView view, GridPos current, Set<GridPos> visited,
-                                         double dirX, double dirZ) {
+    private static GridPos bestNeighbour(PathView view, GridPos current, double currentTop,
+                                         Set<GridPos> visited, double dirX, double dirZ,
+                                         int rampRun, TraceOptions options) {
         GridPos best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
         for (int[] dir : DIRS) {
-            GridPos found = pathAt(view, current, dir[0], dir[1]);
-            if (found == null || visited.contains(found)) {
-                continue;
-            }
-            double length = Math.hypot(dir[0], dir[1]);
-            double score = (dir[0] * dirX + dir[1] * dirZ) / length;
-            if (score > bestScore) {
-                bestScore = score;
-                best = found;
+            for (int dy : new int[]{0, 1, -1}) {
+                GridPos candidate = current.offset(dir[0], dy, dir[1]);
+                if (visited.contains(candidate)) {
+                    continue;
+                }
+                boolean path = view.isPath(candidate);
+                boolean ramp = view.isRamp(candidate);
+                if (!path && !ramp) {
+                    continue;
+                }
+                if (!path && rampRun >= options.rampBudget()) {
+                    continue;
+                }
+                double delta = view.surfaceTop(candidate) - currentTop;
+                if (delta > options.maxStepUp() || delta < -options.maxStepDown()) {
+                    continue;
+                }
+                double length = Math.hypot(dir[0], dir[1]);
+                double score = (dir[0] * dirX + dir[1] * dirZ) / length;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = candidate;
+                }
             }
         }
-        // Never double back onto the path we came from.
+        // Never double back onto the lane we came from.
         return bestScore < -0.5D ? null : best;
     }
 
-    private static GridPos jumpGap(PathView view, GridPos current, Set<GridPos> visited,
-                                   double dirX, double dirZ, int gapBridgeBlocks) {
-        if (gapBridgeBlocks <= 0) {
+    private static GridPos jumpGap(PathView view, GridPos current, double currentTop,
+                                   Set<GridPos> visited, double dirX, double dirZ,
+                                   TraceOptions options) {
+        if (options.gapBridgeBlocks() <= 0) {
             return null;
         }
-        for (int distance = 2; distance <= gapBridgeBlocks + 1; distance++) {
+        for (int distance = 2; distance <= options.gapBridgeBlocks() + 1; distance++) {
             int dx = (int) Math.round(dirX * distance);
             int dz = (int) Math.round(dirZ * distance);
             if (dx == 0 && dz == 0) {
                 continue;
             }
-            GridPos found = pathAt(view, current, dx, dz);
-            if (found != null && !visited.contains(found)) {
-                return found;
-            }
-        }
-        return null;
-    }
-
-    /** Try the same height first, then one block up (climbing), then one down. */
-    private static GridPos pathAt(PathView view, GridPos from, int dx, int dz) {
-        for (int dy : new int[]{0, 1, -1}) {
-            GridPos candidate = from.offset(dx, dy, dz);
-            if (view.isPath(candidate)) {
-                return candidate;
+            for (int dy : new int[]{0, 1, -1}) {
+                GridPos candidate = current.offset(dx, dy, dz);
+                if (visited.contains(candidate) || !view.isPath(candidate)) {
+                    continue;
+                }
+                double delta = view.surfaceTop(candidate) - currentTop;
+                if (delta <= options.maxStepUp() && delta >= -options.maxStepDown()) {
+                    return candidate;
+                }
             }
         }
         return null;
@@ -134,7 +161,7 @@ public final class LanePath {
 
     /**
      * Pick the point {@code lookahead} steps along the chain and re-centre it on
-     * the path's cross-section, so the horse aims at the middle of wide roads.
+     * the lane's cross-section, so the horse aims at the middle of wide roads.
      */
     public static Point corridorCenter(PathView view, List<GridPos> chain, int lookahead) {
         if (chain.isEmpty()) {

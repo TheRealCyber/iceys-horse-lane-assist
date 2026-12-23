@@ -72,6 +72,15 @@ public final class LaneAssistConfig {
         /** How many blocks of missing path the trace may bridge in a straight line. */
         public int gapBridgeBlocks = 2;
 
+        /** How many slab/stair blocks in a row may be crossed as a ramp between paths. */
+        public int rampBudgetBlocks = 4;
+
+        /** Tallest climb (in blocks) the trace accepts between two lane blocks. */
+        public double maxStepUp = 1.0D;
+
+        /** Deepest drop (in blocks) the trace accepts between two lane blocks. */
+        public double maxStepDown = 2.0D;
+
         /** Shift the gait down when a bend is sharper than this. */
         public boolean cornerGearDown = true;
 

@@ -56,6 +56,9 @@ While armed, lane assist engages by itself when the horse is cruising on a path.
 | `scanLengthBlocks` | `12` | How far the path is traced each tick |
 | `pathGraceTicks` | `15` | Ticks the horse may leave the path before releasing |
 | `gapBridgeBlocks` | `2` | Missing path blocks that can be bridged in a straight line |
+| `rampBudgetBlocks` | `4` | Slab/stair blocks in a row that may be crossed as a ramp |
+| `maxStepUp` | `1.0` | Tallest climb accepted between two lane blocks |
+| `maxStepDown` | `2.0` | Deepest drop accepted between two lane blocks |
 | `cornerGearDown` | `true` | Shift the gait down through sharp bends |
 | `cornerGearDownAngle` | `18.0` | Bend angle that triggers a gear-down |
 | `cornerStraightenAngle` | `8.0` | Bend angle considered straight for restoring |

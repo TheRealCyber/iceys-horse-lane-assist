@@ -50,6 +50,10 @@ Why this shape:
   turns with the path and the direction updates with it.
 - **Gaps**: if no neighbour exists, the trace tries to jump 2..`gapBridgeBlocks + 1` blocks straight ahead, which
   carries it over bridges, gates, or a change of road material.
+- **Inclines**: slabs and stairs count as *ramp* blocks. The trace may cross up to `rampBudgetBlocks` of them
+  in a row between path blocks, and every step is checked against the real collision-shape surface height
+  (at most `maxStepUp` climbing, `maxStepDown` dropping). A path -> slab -> higher path staircase is followed;
+  a slab that is too high, or a ramp that never returns to a path, is not.
 
 `LanePath.corridorCenter` then takes the chain point at the lookahead distance and re-centres it on the path's
 cross-section (sampling 2 blocks either side, perpendicular to travel). On a 2-wide road this puts the target in
@@ -70,7 +74,9 @@ convention (0 = +Z, 90 = -X). The horse's yaw is then turned toward it by at mos
 That's what keeps a gallop from pivoting on a coin and gives it a realistic arc into bends.
 
 Lookahead grows with the gait (`lookaheadBlocks + max(0, gait - 2)`), so fast riding looks further down the
-road, which both stabilises the loop and makes it start turning earlier.
+road, which both stabilises the loop and makes it start turning earlier. If the target lands within half a
+block of the horse (very short chain), the current heading is kept instead of computing an angle from a
+near-zero vector - that used to snap the horse to yaw 0 and look like a u-turn.
 
 ## Gear management
 
