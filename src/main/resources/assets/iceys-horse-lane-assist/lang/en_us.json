@@ -4,5 +4,6 @@
 	"message.iceys-horse-lane-assist.armed": "Lane assist armed - ride onto a path",
 	"message.iceys-horse-lane-assist.disarmed": "Lane assist off",
 	"message.iceys-horse-lane-assist.locked": "Lane assist: on the path",
-	"message.iceys-horse-lane-assist.lost": "Lane assist: path lost"
+	"message.iceys-horse-lane-assist.lost": "Lane assist: path lost",
+	"message.iceys-horse-lane-assist.intersection": "Intersection detected - look towards a road"
 }

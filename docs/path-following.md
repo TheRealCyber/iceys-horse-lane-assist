@@ -45,7 +45,10 @@ checked at the horse's feet and one block below.
 
 Why this shape:
 
-- **Junctions**: going straight scores 1.0 while a side branch scores 0, so crossroads keep the horse straight.
+- **Junctions**: each branch is scored as `continuity * continuityWeight + straightness * straightnessWeight`.
+  Continuity is how many path blocks the branch keeps for up to `continuityProbeBlocks` - a branch that runs
+  into slab markers, planks or a dead end scores low, an uninterrupted road scores high. Straightness is the
+  dot product with the current heading, so equal roads keep the horse straight.
 - **Corners**: when the straight neighbour disappears, the only continuation is around the bend, so the chain
   turns with the path and the direction updates with it.
 - **Gaps**: if no neighbour exists, the trace tries to jump 2..`gapBridgeBlocks + 1` blocks straight ahead, which
@@ -77,6 +80,22 @@ Lookahead grows with the gait (`lookaheadBlocks + max(0, gait - 2)`), so fast ri
 road, which both stabilises the loop and makes it start turning earlier. If the target lands within half a
 block of the horse (very short chain), the current heading is kept instead of computing an angle from a
 near-zero vector - that used to snap the horse to yaw 0 and look like a u-turn.
+
+## Intersection hold
+
+If the two best branches at a junction within `intersectionLookaheadBlocks` score within `ambiguityMargin`
+of each other, the trace marks the junction ambiguous. The controller then:
+
+1. Shifts the gait down to a halt and remembers the gear.
+2. Shows `Intersection detected - look towards a road` in the action bar.
+3. Turns the horse toward the rider's camera (the rider steers the *look*, not the horse).
+4. Resumes - restoring the gear and ignoring junctions for a moment - when:
+   - the look direction and the horse both line up with a branch (within `intersectionAlignDegrees`),
+   - the rider presses forward/back (manual override), or
+   - `intersectionTimeoutTicks` elapses; the best-scoring road is taken.
+
+Roads marked with slabs/planks are still selectable by hand at a hold - the continuity score only decides
+what is preferred automatically.
 
 ## Gear management
 

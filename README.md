@@ -15,7 +15,8 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 
 - **Lane keeping** - the horse steers itself along path blocks, staying centred on 1-wide paths and on the middle of wide roads.
 - **Turns with the road** - 90° corners, diagonals, slopes and small gaps (bridges, gates, material changes) are followed.
-- **Junction manners** - at a T-junction or crossroads the horse keeps going straight instead of picking a random branch.
+- **Junction manners** - at a T-junction or crossroads the horse prefers the road that keeps going as continuous path, and keeps going straight when branches are equal.
+- **Intersection hold** - if two roads are genuinely too close to call, the horse stops and asks you to look toward the one you want, then takes over again.
 - **Speed-aware steering** - the turn rate is capped per gait, so a walk can pivot tightly and a gallop takes a wide line.
 - **Automatic gear-down in bends** - sharp turns shift the gait down for you (visible in the gait HUD), and the gear comes back once the road straightens.
 - **Manual override** - brake (S) or press the toggle to release instantly.
@@ -64,6 +65,14 @@ While armed, lane assist engages by itself when the horse is cruising on a path.
 | `cornerStraightenAngle` | `8.0` | Bend angle considered straight for restoring |
 | `cornerRestoreTicks` | `30` | Straight ticks before restoring the gear |
 | `cornerShiftCooldownTicks` | `8` | Ticks between automatic shifts |
+| `continuityProbeBlocks` | `8` | How far each junction branch is probed for continuous path |
+| `continuityWeight` | `1.0` | Weight of branch continuity at junctions |
+| `straightnessWeight` | `1.5` | Weight of keeping the current heading at junctions |
+| `ambiguityMargin` | `0.3` | Score gap under which a junction is ambiguous |
+| `intersectionHold` | `true` | Stop and ask the rider at ambiguous junctions |
+| `intersectionLookaheadBlocks` | `3` | How close an ambiguous junction must be to trigger the hold |
+| `intersectionTimeoutTicks` | `100` | Ticks to wait before picking the best road |
+| `intersectionAlignDegrees` | `25.0` | How closely the rider must look at a road to pick it |
 | `debugParticles` | `false` | Draw the traced path in the world |
 | `debugLog` | `false` | Log lane state once a second while engaged |
 | `showMessages` | `true` | Show action bar feedback |

@@ -93,6 +93,30 @@ public final class LaneAssistConfig {
         /** Ticks between automatic gear shifts. */
         public int cornerShiftCooldownTicks = 8;
 
+        /** How far each junction branch is probed to see if it continues as path. */
+        public int continuityProbeBlocks = 8;
+
+        /** Weight of branch continuity when picking a road at a junction. */
+        public double continuityWeight = 1.0D;
+
+        /** Weight of "keeps the current heading" when picking a road at a junction. */
+        public double straightnessWeight = 2.0D;
+
+        /** Branch score difference below which a junction counts as ambiguous. */
+        public double ambiguityMargin = 0.3D;
+
+        /** Stop at ambiguous junctions and ask the rider for a direction. */
+        public boolean intersectionHold = true;
+
+        /** How close (in blocks) an ambiguous junction must be to trigger the hold. */
+        public int intersectionLookaheadBlocks = 3;
+
+        /** Ticks to wait at a held intersection before picking the best road. */
+        public int intersectionTimeoutTicks = 100;
+
+        /** How closely the rider must look at a road to pick it. */
+        public double intersectionAlignDegrees = 25.0D;
+
         /** Spawn particles along the traced path (dev aid). */
         public boolean debugParticles = false;
 

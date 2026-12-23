@@ -1,6 +1,5 @@
 package icey.laneassist;
 
-import icy.betterhorses.net.BhGears;
 import icy.betterhorses.net.BhHorseKind;
 import icy.betterhorses.net.IHorseData;
 import icy.betterhorses.net.client.HorseGearController;
@@ -46,6 +45,13 @@ public final class LaneAssistController {
     private int shiftCooldown;
     private int expectedGait = -1;
 
+    // Intersection hold: stopped at a junction waiting for the rider to pick a road.
+    private boolean intersectionHold;
+    private int holdTicks;
+    private int holdShiftDown;
+    private int holdExpectedGait = -1;
+    private long ignoreJunctionUntil;
+
     private LaneAssistController() {}
 
     /** Yaw override for the mixin, or {@code null} when lane assist is not steering. */
@@ -87,6 +93,10 @@ public final class LaneAssistController {
             straightTicks = 0;
             shiftCooldown = 0;
             expectedGait = -1;
+            intersectionHold = false;
+            holdTicks = 0;
+            holdShiftDown = 0;
+            holdExpectedGait = -1;
         }
 
         IHorseData data = IHorseData.of(horse);
@@ -98,6 +108,7 @@ public final class LaneAssistController {
                 message(mc, "message.iceys-horse-lane-assist.armed");
             } else {
                 restoreCornerGears(horse);
+                endHold(horse, data);
                 message(mc, "message.iceys-horse-lane-assist.disarmed");
             }
         }
@@ -113,6 +124,10 @@ public final class LaneAssistController {
             cornerShiftDown = 0;
             expectedGait = -1;
         }
+        if (holdShiftDown > 0 && holdExpectedGait >= 0 && data.bh_getGaitGear() != holdExpectedGait) {
+            holdShiftDown = 0;
+            holdExpectedGait = -1;
+        }
 
         BlockPos path = PathProbe.pathUnder(horse);
         if (path != null) {
@@ -122,7 +137,7 @@ public final class LaneAssistController {
         }
 
         boolean cruise = data.bh_getGaitGear() > 0;
-        boolean ready = armed && (!cfg.requireCruise || cruise) && graceTicks > 0;
+        boolean ready = armed && (!cfg.requireCruise || cruise || intersectionHold) && graceTicks > 0;
         if (!ready) {
             boolean wasEngaged = engaged;
             disengage(horse);
@@ -155,12 +170,44 @@ public final class LaneAssistController {
             }
         };
         LanePath.GridPos gridStart = new LanePath.GridPos(start.getX(), start.getY(), start.getZ());
-        List<LanePath.GridPos> chain = LanePath.trace(view, gridStart, horse.getYRot(),
+        LanePath.TraceResult trace = LanePath.trace(view, gridStart, horse.getYRot(),
                 new LanePath.TraceOptions(cfg.scanLengthBlocks, cfg.gapBridgeBlocks,
-                        cfg.rampBudgetBlocks, cfg.maxStepUp, cfg.maxStepDown));
+                        cfg.rampBudgetBlocks, cfg.maxStepUp, cfg.maxStepDown,
+                        cfg.continuityProbeBlocks, cfg.continuityWeight,
+                        cfg.straightnessWeight, cfg.ambiguityMargin));
+        List<LanePath.GridPos> chain = trace.chain();
         if (chain.size() < 2) {
             disengage(horse);
             return;
+        }
+
+        LanePath.Junction junction = trace.junction();
+        boolean junctionNear = junction != null
+                && junction.chainIndex() <= cfg.intersectionLookaheadBlocks;
+        if (cfg.intersectionHold && junctionNear && junction.ambiguous()
+                && level.getGameTime() >= ignoreJunctionUntil) {
+            if (!intersectionHold) {
+                beginHold(horse, data);
+            }
+            intersectionHold = true;
+            holdTicks++;
+            engaged = true;
+            hasSteerYaw = true;
+            // Turn the horse toward the rider's view so they can pick a road.
+            steerYaw = LaneFollower.approachYaw(horse.getYRot(), player.getYRot(), 8.0F);
+            if (holdTicks == 1 || holdTicks % 20 == 0) {
+                message(mc, "message.iceys-horse-lane-assist.intersection");
+            }
+            boolean chose = branchAligned(junction, player.getYRot(), (float) cfg.intersectionAlignDegrees)
+                    && branchAligned(junction, horse.getYRot(), (float) cfg.intersectionAlignDegrees);
+            if (chose || player.zza != 0.0F || holdTicks > cfg.intersectionTimeoutTicks) {
+                endHold(horse, data);
+                ignoreJunctionUntil = level.getGameTime() + 40L;
+            }
+            return;
+        }
+        if (intersectionHold) {
+            endHold(horse, data);
         }
 
         int gait = data.bh_getGaitGear();
@@ -185,16 +232,57 @@ public final class LaneAssistController {
 
         if (cfg.debugLog && level.getGameTime() % 20L == 0L) {
             IceysHorseLaneAssist.LOGGER.info(
-                    "[lane] gait={} chain={} start={} target=({}, {}) yaw={} desired={} error={}",
+                    "[lane] gait={} chain={} start={} target=({}, {}) yaw={} desired={} error={} junction={}",
                     gait, chain.size(), start.toShortString(),
                     String.format("%.1f", target.x()), String.format("%.1f", target.z()),
                     String.format("%.1f", horse.getYRot()), String.format("%.1f", desired),
-                    String.format("%.1f", error));
+                    String.format("%.1f", error),
+                    junction == null ? "none" : junction.ambiguous() ? "ambiguous@" + junction.chainIndex() : "clear");
         }
 
         if (cfg.debugParticles) {
             debugParticles(mc, chain, target, horse.getY());
         }
+    }
+
+    private void beginHold(AbstractHorse horse, IHorseData data) {
+        if (cornerShiftDown > 0) {
+            restoreCornerGears(horse);
+        }
+        holdTicks = 0;
+        holdShiftDown = 0;
+        holdExpectedGait = -1;
+        int safety = 0;
+        while (data.bh_getGaitGear() > 0 && safety++ <= 8) {
+            HorseGearController.INSTANCE.shift(horse, -1);
+            holdShiftDown++;
+        }
+        holdExpectedGait = data.bh_getGaitGear();
+    }
+
+    private void endHold(AbstractHorse horse, IHorseData data) {
+        if (!intersectionHold) {
+            return;
+        }
+        intersectionHold = false;
+        int shifts = holdShiftDown;
+        holdShiftDown = 0;
+        if (shifts > 0 && (holdExpectedGait < 0 || data.bh_getGaitGear() == holdExpectedGait)) {
+            for (int i = 0; i < shifts; i++) {
+                HorseGearController.INSTANCE.shift(horse, 1);
+            }
+        }
+        holdExpectedGait = -1;
+        holdTicks = 0;
+    }
+
+    private static boolean branchAligned(LanePath.Junction junction, float yaw, float tolerance) {
+        for (LanePath.Branch branch : junction.branches()) {
+            if (Math.abs(LaneFollower.wrapDegrees(branch.yaw() - yaw)) <= tolerance) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -214,7 +302,7 @@ public final class LaneAssistController {
             cornerTicks++;
             straightTicks = 0;
             if (cornerTicks >= 4 && shiftCooldown == 0
-                    && cornerShiftDown < 2 && data.bh_getGaitGear() > BhGears.WALK_GEAR) {
+                    && cornerShiftDown < 2 && data.bh_getGaitGear() > icy.betterhorses.net.BhGears.WALK_GEAR) {
                 HorseGearController.INSTANCE.shift(horse, -1);
                 cornerShiftDown++;
                 shiftCooldown = cfg.cornerShiftCooldownTicks;
@@ -246,6 +334,9 @@ public final class LaneAssistController {
     }
 
     private void disengage(AbstractHorse horse) {
+        if (intersectionHold) {
+            endHold(horse, IHorseData.of(horse));
+        }
         if (engaged && cornerShiftDown > 0) {
             restoreCornerGears(horse);
         }
@@ -266,6 +357,10 @@ public final class LaneAssistController {
         straightTicks = 0;
         shiftCooldown = 0;
         expectedGait = -1;
+        intersectionHold = false;
+        holdTicks = 0;
+        holdShiftDown = 0;
+        holdExpectedGait = -1;
     }
 
     private void debugParticles(Minecraft mc, List<LanePath.GridPos> chain,

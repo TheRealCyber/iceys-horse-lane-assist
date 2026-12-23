@@ -1,6 +1,7 @@
 package icey.laneassist.path;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -13,6 +14,12 @@ import java.util.Set;
  * keep going straight at junctions and turning when the lane turns. Short
  * sections of ramp blocks (slabs, stairs) and missing blocks can be crossed
  * (inclines, bridges, gates, road material changes).</p>
+ *
+ * <p>At a junction each branch is also probed for how far it continues as an
+ * uninterrupted path; a branch that soon runs into slabs/planks or a dead end
+ * scores worse than one that keeps going. When the two best branches score
+ * almost the same the junction is flagged as ambiguous so the rider can be
+ * asked which way to go.</p>
  */
 public final class LanePath {
 
@@ -49,7 +56,17 @@ public final class LanePath {
 
     /** Limits for one trace. */
     public record TraceOptions(int maxSteps, int gapBridgeBlocks, int rampBudget,
-                               double maxStepUp, double maxStepDown) {}
+                               double maxStepUp, double maxStepDown,
+                               int continuityProbe, double continuityWeight,
+                               double straightnessWeight, double ambiguityMargin) {}
+
+    /** One way out of a junction. */
+    public record Branch(GridPos pos, float yaw, int continuity, double score) {}
+
+    /** The first junction that needed a decision, if any. */
+    public record Junction(int chainIndex, GridPos at, List<Branch> branches, boolean ambiguous) {}
+
+    public record TraceResult(List<GridPos> chain, Junction junction) {}
 
     private static final int[][] DIRS = {
             {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}
@@ -59,9 +76,9 @@ public final class LanePath {
 
     /**
      * Walk forward from {@code start} along the lane, following the corridor.
-     * The first element is always {@code start}.
+     * The chain always starts with {@code start}.
      */
-    public static List<GridPos> trace(PathView view, GridPos start, float yawDeg, TraceOptions options) {
+    public static TraceResult trace(PathView view, GridPos start, float yawDeg, TraceOptions options) {
         List<GridPos> chain = new ArrayList<>();
         chain.add(start);
         Set<GridPos> visited = new HashSet<>();
@@ -70,16 +87,34 @@ public final class LanePath {
         double dirX = -Math.sin(Math.toRadians(yawDeg));
         double dirZ = Math.cos(Math.toRadians(yawDeg));
 
+        Junction junction = null;
         GridPos current = start;
         int rampRun = 0;
         for (int step = 0; step < options.maxSteps(); step++) {
             double currentTop = view.surfaceTop(current);
-            GridPos next = bestNeighbour(view, current, currentTop, visited, dirX, dirZ, rampRun, options);
-            if (next == null) {
+            List<Branch> branches = branches(view, current, currentTop, visited, dirX, dirZ, rampRun, options);
+            GridPos next;
+            if (branches.isEmpty()) {
                 next = jumpGap(view, current, currentTop, visited, dirX, dirZ, options);
                 if (next == null) {
                     break;
                 }
+            } else {
+                if (branches.size() >= 2) {
+                    // Only branches that actually continue as a road count as
+                    // options; the edge of a road should not look like a fork.
+                    List<Branch> viable = branches.stream()
+                            .filter(branch -> branch.continuity() >= 1)
+                            .toList();
+                    if (viable.size() >= 2) {
+                        boolean ambiguous = isAmbiguous(viable, options.ambiguityMargin());
+                        // Keep looking until an actually ambiguous junction is found.
+                        if (junction == null || (!junction.ambiguous() && ambiguous)) {
+                            junction = new Junction(chain.size() - 1, current, branches, ambiguous);
+                        }
+                    }
+                }
+                next = branches.getFirst().pos();
             }
 
             double stepX = next.x() - current.x();
@@ -95,15 +130,16 @@ public final class LanePath {
             visited.add(next);
             current = next;
         }
-        return chain;
+        return new TraceResult(chain, junction);
     }
 
-    private static GridPos bestNeighbour(PathView view, GridPos current, double currentTop,
+    private static List<Branch> branches(PathView view, GridPos current, double currentTop,
                                          Set<GridPos> visited, double dirX, double dirZ,
                                          int rampRun, TraceOptions options) {
-        GridPos best = null;
-        double bestScore = Double.NEGATIVE_INFINITY;
+        List<Branch> result = new ArrayList<>();
         for (int[] dir : DIRS) {
+            Branch best = null;
+            double bestScore = Double.NEGATIVE_INFINITY;
             for (int dy : new int[]{0, 1, -1}) {
                 GridPos candidate = current.offset(dir[0], dy, dir[1]);
                 if (visited.contains(candidate)) {
@@ -122,15 +158,106 @@ public final class LanePath {
                     continue;
                 }
                 double length = Math.hypot(dir[0], dir[1]);
-                double score = (dir[0] * dirX + dir[1] * dirZ) / length;
+                double straightness = (dir[0] * dirX + dir[1] * dirZ) / length;
+                if (straightness < -0.5D) {
+                    continue;
+                }
+                // Continuity is only needed to break ties, filled in below.
+                double score = straightness * options.straightnessWeight();
                 if (score > bestScore) {
                     bestScore = score;
-                    best = candidate;
+                    best = new Branch(candidate, yawOf(dir[0], dir[1]), 0, score);
                 }
             }
+            if (best != null) {
+                result.add(best);
+            }
         }
-        // Never double back onto the lane we came from.
-        return bestScore < -0.5D ? null : best;
+
+        if (result.size() >= 2) {
+            List<Branch> scored = new ArrayList<>(result.size());
+            for (Branch branch : result) {
+                double branchX = -Math.sin(Math.toRadians(branch.yaw()));
+                double branchZ = Math.cos(Math.toRadians(branch.yaw()));
+                int continuity = view.isPath(branch.pos())
+                        ? continuityRun(view, branch.pos(), branchX, branchZ, options)
+                        : 0;
+                double straightness = straightnessOf(branch.yaw(), dirX, dirZ);
+                double score = continuity * options.continuityWeight()
+                        + straightness * options.straightnessWeight();
+                scored.add(new Branch(branch.pos(), branch.yaw(), continuity, score));
+            }
+            scored.sort(Comparator.comparingDouble(Branch::score).reversed());
+            return scored;
+        }
+        return result;
+    }
+
+    /**
+     * How many path blocks a branch continues for before hitting anything that
+     * is not a plain path block (slabs, planks, air...) or bending away by more
+     * than 45 degrees per step. {@code dirX/dirZ} is the direction the branch
+     * leaves the junction in.
+     *
+     * <p>The 45 degree limit keeps a probe from turning at the junction and
+     * "borrowing" continuity from a neighbouring branch.</p>
+     */
+    private static int continuityRun(PathView view, GridPos from, double dirX, double dirZ,
+                                     TraceOptions options) {
+        int run = 0;
+        GridPos current = from;
+        Set<GridPos> seen = new HashSet<>();
+        seen.add(current);
+        double cx = dirX;
+        double cz = dirZ;
+
+        for (int i = 0; i < options.continuityProbe(); i++) {
+            double bestScore = Double.NEGATIVE_INFINITY;
+            GridPos next = null;
+            for (int[] dir : DIRS) {
+                for (int dy : new int[]{0, 1, -1}) {
+                    GridPos candidate = current.offset(dir[0], dy, dir[1]);
+                    if (seen.contains(candidate) || !view.isPath(candidate)) {
+                        continue;
+                    }
+                    double delta = view.surfaceTop(candidate) - view.surfaceTop(current);
+                    if (delta > options.maxStepUp() || delta < -options.maxStepDown()) {
+                        continue;
+                    }
+                    double length = Math.hypot(dir[0], dir[1]);
+                    double score = (dir[0] * cx + dir[1] * cz) / length;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        next = candidate;
+                    }
+                }
+            }
+            if (next == null || bestScore < 0.5D) {
+                break;
+            }
+            run++;
+            seen.add(next);
+            double stepX = next.x() - current.x();
+            double stepZ = next.z() - current.z();
+            double length = Math.hypot(stepX, stepZ);
+            if (length > 1.0E-6D) {
+                cx = stepX / length;
+                cz = stepZ / length;
+            }
+            current = next;
+        }
+        return run;
+    }
+
+    private static boolean isAmbiguous(List<Branch> branches, double margin) {
+        return branches.size() >= 2
+                && branches.get(0).score() - branches.get(1).score() < margin;
+    }
+
+    private static double straightnessOf(float yaw, double dirX, double dirZ) {
+        double x = -Math.sin(Math.toRadians(yaw));
+        double z = Math.cos(Math.toRadians(yaw));
+        return x * dirX + z * dirZ;
     }
 
     private static GridPos jumpGap(PathView view, GridPos current, double currentTop,
@@ -195,5 +322,9 @@ public final class LanePath {
         double centerOffset = count == 0 ? 0.0D : sum / count;
         return new Point(point.centerX() + perpX * centerOffset,
                 point.centerZ() + perpZ * centerOffset);
+    }
+
+    private static float yawOf(int dx, int dz) {
+        return (float) Math.toDegrees(Math.atan2(-dx, dz));
     }
 }
