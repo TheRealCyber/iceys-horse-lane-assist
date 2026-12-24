@@ -1,8 +1,10 @@
 package icey.laneassist.path;
 
 import icey.laneassist.IceysHorseLaneAssist;
+import icey.laneassist.LaneAssistConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
@@ -14,6 +16,10 @@ import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Finds the lane material under a horse. A horse is wider than a single path
@@ -44,20 +50,70 @@ public final class PathProbe {
     private static final java.util.Map<BlockState, Surface> SURFACE_CACHE = new java.util.HashMap<>();
     private static final java.util.Map<BlockState, Double> TOP_CACHE = new java.util.HashMap<>();
 
+    // Rider-configured road blocks (settings screen -> Road Blocks), resolved
+    // from the config's id lists. Refreshed on config apply and lazily on
+    // first use (the registry may not be populated yet at mod-init time).
+    private static Set<Block> extraRoadBlocks = Set.of();
+    private static Set<Block> excludedRoadBlocks = Set.of();
+    private static boolean roadBlocksReady;
+
     private PathProbe() {}
 
+    /**
+     * Rebuild the resolved custom/excluded road-block sets from the live config
+     * and invalidate the surface cache. Returns false while some configured id
+     * cannot be resolved yet (registry not populated); callers may retry.
+     */
+    public static synchronized boolean refreshRoadBlocks() {
+        LaneAssistConfig.Data cfg = LaneAssistConfig.get();
+        boolean[] complete = {true};
+        Set<Block> extra = resolveBlocks(cfg.extraPathBlocks, complete);
+        Set<Block> excluded = resolveBlocks(cfg.excludedPathBlocks, complete);
+        extraRoadBlocks = extra;
+        excludedRoadBlocks = excluded;
+        SURFACE_CACHE.clear();
+        roadBlocksReady = complete[0];
+        return complete[0];
+    }
+
+    private static Set<Block> resolveBlocks(List<String> ids, boolean[] complete) {
+        Set<Block> resolved = new HashSet<>();
+        if (ids == null) {
+            return resolved;
+        }
+        for (String id : ids) {
+            Identifier identifier = id == null ? null : Identifier.tryParse(id);
+            Block block = identifier == null ? null
+                    : BuiltInRegistries.BLOCK.getOptional(identifier).orElse(null);
+            if (block == null) {
+                complete[0] = false;
+            } else {
+                resolved.add(block);
+            }
+        }
+        return resolved;
+    }
+
     public static Surface surfaceAt(Level level, BlockPos pos) {
+        if (!roadBlocksReady) {
+            refreshRoadBlocks();
+        }
         BlockState state = level.getBlockState(pos);
         Surface cached = SURFACE_CACHE.get(state);
         if (cached != null) {
             return cached;
         }
+        Block block = state.getBlock();
+        Surface surface;
+        if (excludedRoadBlocks.contains(block)) {
+            surface = Surface.NONE;
+        } else if (extraRoadBlocks.contains(block)) {
+            surface = Surface.PATH;
         // dirt_path is checked directly as well: on a multiplayer server the
         // client-side mod's block tag is not sent to the client by the server.
-        Surface surface;
-        if (state.is(Blocks.DIRT_PATH) || state.is(PATH_BLOCKS)) {
+        } else if (state.is(Blocks.DIRT_PATH) || state.is(PATH_BLOCKS)) {
             surface = Surface.PATH;
-        } else if (state.getBlock() instanceof SlabBlock || state.getBlock() instanceof StairBlock) {
+        } else if (block instanceof SlabBlock || block instanceof StairBlock) {
             surface = Surface.RAMP;
         } else {
             surface = Surface.NONE;

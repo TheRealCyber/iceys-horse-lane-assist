@@ -59,6 +59,8 @@ Then, in a creative world:
   tick hook.
 - `LaneAssistHud` - Fabric API HUD element after the hotbar (Armed / Active / Manual / Gallop / Capped badge).
 - `JunctionListScreen` - saved-junctions list (view/change/remove remembered junctions) editing the settings draft.
+- `BlockSelectorScreen` - searchable block-registry picker editing the draft's `extraPathBlocks` /
+  `excludedPathBlocks`; `PathProbe.refreshRoadBlocks` resolves them (BlockState surface cache invalidated).
 - `LaneAssistConfig` - JSON config in the Fabric config dir (`copyOf`/`apply` used by the settings screen,
   plus `straightJunctions` / `rememberStraight` / `findStraightMark` / `preferredYawFor`).
 - `ModMenuIntegration` - Mod Menu entrypoint; only loaded when Mod Menu is installed.

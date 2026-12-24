@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.3
+
+- Road block selector (Mod Menu settings -> Lane Keeping -> **Road blocks**):
+  - Search every registered block by name or id (typing "stone" shows stone, stone bricks, smooth stone, ...),
+    with mouse-wheel scrolling through the results.
+  - Each row shows the block's current state - Road (built-in default), Ramp (slab/stair), Not road, Custom
+    road, or Excluded - with an Add / Remove / Exclude / Restore button. Changes are listed in the config as
+    `extraPathBlocks` (your additions) and `excludedPathBlocks` (defaults switched off) and take effect on
+    Done, client-side, so custom road materials work on any server. Reset Tab on Lane Keeping clears both lists.
+  - Resolved blocks are cached like the rest of `PathProbe`, so custom roads cost nothing per tick.
+
 ## 0.7.2
 
 - Performance: junction scans no longer hitch the frame rate on approach.

@@ -39,6 +39,12 @@ public final class LaneAssistConfig {
                         if (data.straightJunctions == null) {
                             data.straightJunctions = new ArrayList<>();
                         }
+                        if (data.extraPathBlocks == null) {
+                            data.extraPathBlocks = new ArrayList<>();
+                        }
+                        if (data.excludedPathBlocks == null) {
+                            data.excludedPathBlocks = new ArrayList<>();
+                        }
                     }
                 }
             } else {
@@ -69,7 +75,15 @@ public final class LaneAssistConfig {
     /** Replace the live config with a copy of {@code updated} and write it to disk. */
     public static void apply(Data updated) {
         data = copyOf(updated);
+        if (data.extraPathBlocks == null) {
+            data.extraPathBlocks = new ArrayList<>();
+        }
+        if (data.excludedPathBlocks == null) {
+            data.excludedPathBlocks = new ArrayList<>();
+        }
         save();
+        // Custom road blocks may have changed: rebuild the probe's resolved sets.
+        icey.laneassist.path.PathProbe.refreshRoadBlocks();
     }
 
     /** Horizontal radius (blocks) within which two junction centres are the same junction. */
@@ -267,6 +281,16 @@ public final class LaneAssistConfig {
 
         /** Junctions the rider marked with the remember-junction key (always go straight). */
         public List<JunctionMark> straightJunctions = new ArrayList<>();
+
+        /**
+         * Extra block ids (for example {@code minecraft:stone_bricks}) counted as
+         * road/path blocks, on top of the built-in path tag. Managed with the
+         * Road Blocks selector in the settings screen.
+         */
+        public List<String> extraPathBlocks = new ArrayList<>();
+
+        /** Built-in road block ids the rider excluded (never counted as road). */
+        public List<String> excludedPathBlocks = new ArrayList<>();
 
         /** Spawn particles along the traced path (dev aid). */
         public boolean debugParticles = false;

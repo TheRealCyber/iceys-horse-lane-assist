@@ -53,7 +53,11 @@ Horses input, because Better Horses forces forward input while geared.
 ## Path probing
 
 Path blocks are recognised through the `#iceys-horse-lane-assist:path_blocks` block tag, so datapacks and other
-mods can extend what counts as a lane (default: `minecraft:dirt_path`).
+mods can extend what counts as a lane (default: `minecraft:dirt_path`). Riders can also pick their own road
+blocks in the settings screen (Lane Keeping -> Road Blocks): additions go to `extraPathBlocks` and count as
+path, exclusions go to `excludedPathBlocks` and never count, whatever the tag says. `PathProbe` resolves both
+id lists to blocks (`refreshRoadBlocks`, retried lazily until the registry is populated) and the per-block-state
+surface cache is invalidated whenever they change, so custom roads cost nothing per tick after that.
 
 A horse is wider than a path block, so three points along its body (centre, +/-0.6 blocks) are sampled, each
 checked at the horse's feet and one block below.

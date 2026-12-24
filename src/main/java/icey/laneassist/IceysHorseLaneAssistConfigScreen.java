@@ -423,6 +423,11 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
                     Component.translatable(PREFIX + "action.copy_scan"),
                     PREFIX + "action.copy_scan.tooltip",
                     this::copyLastScan));
+            case LANE_KEEPING -> List.of(new ActionButton(
+                    Component.translatable(PREFIX + "action.road_blocks",
+                            draft.extraPathBlocks == null ? 0 : draft.extraPathBlocks.size()),
+                    PREFIX + "action.road_blocks.tooltip",
+                    () -> minecraft.execute(() -> minecraft.gui.setScreen(new BlockSelectorScreen(this, draft)))));
             default -> List.of();
         };
     }
@@ -464,6 +469,8 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
                 draft.maxStepUp = defaults.maxStepUp;
                 draft.maxStepDown = defaults.maxStepDown;
                 draft.stuckReleaseTicks = defaults.stuckReleaseTicks;
+                draft.extraPathBlocks = new ArrayList<>();
+                draft.excludedPathBlocks = new ArrayList<>();
             }
             case GEARS -> {
                 draft.cornerGearDown = defaults.cornerGearDown;

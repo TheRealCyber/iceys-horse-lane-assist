@@ -14,6 +14,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 ## Features
 
 - **Lane keeping** - the horse steers itself along path blocks, staying centred on 1-wide paths and on the middle of wide roads.
+- **Custom road blocks** - in the settings screen (Lane Keeping tab -> **Road blocks**) search every block by name and add the ones that should count as road on your server (stone bricks, gravel, your town's favourite paving), or exclude a default. Applied client-side, so it works in multiplayer.
 - **Turns with the road** - 90° corners, diagonals, slopes and small gaps (bridges, gates, material changes) are followed.
 - **Real intersection detection** - straight roads, wide roads, plain bends and slab bumps are never mistaken for junctions; only a road that actually branches into two or more ways (T, Y, crossroads) counts.
 - **Obstacle-split merging** - outgoing arms that rejoin within `intersectionMergeBlocks` (default 16 blocks) count as one road split around an obstacle such as a stall, post or small island, instead of two tied choices. A simple split that rejoins is not a junction at all. Set to 0 to disable merging.
@@ -92,6 +93,8 @@ With Mod Menu installed, open the mod list and click the settings button next to
 | `capManualSpeedToGear` | `true` | Cap manual W/A/S/D speed to the last selected gear (works with lane assist on or off) |
 | `showHudBadge` | `true` | Show the state badge next to the hotbar |
 | `showJunctionMarkers` | `true` | Mark saved junctions nearby with particles while riding |
+| `extraPathBlocks` | `[]` | Extra block ids counted as road (Road Blocks selector, Lane Keeping tab) |
+| `excludedPathBlocks` | `[]` | Built-in road block ids switched off (Road Blocks selector) |
 | `debugParticles` | `false` | Draw the traced path in the world |
 | `debugLog` | `false` | Log `[lane]` state, scan and junction lines (turn on when reporting an issue) |
 | `showMessages` | `true` | Show action bar feedback |
