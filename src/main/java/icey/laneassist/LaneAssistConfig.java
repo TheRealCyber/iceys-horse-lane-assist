@@ -94,6 +94,41 @@ public final class LaneAssistConfig {
         return findStraight(dimension, x, y, z) != null;
     }
 
+    /** The saved mark near a position, or {@code null} when the junction is not remembered. */
+    public static JunctionMark findStraightMark(String dimension, int x, int y, int z) {
+        return findStraight(dimension, x, y, z);
+    }
+
+    /**
+     * Preferred absolute arm heading (degrees) for a remembered junction, or
+     * {@code null} when it should simply go straight (or is not remembered).
+     */
+    public static Float preferredYawFor(String dimension, int x, int y, int z) {
+        JunctionMark mark = findStraight(dimension, x, y, z);
+        return mark == null ? null : mark.preferredYaw;
+    }
+
+    /** Set (or clear, with {@code null}) the preferred heading of a saved junction and persist it. */
+    public static void setPreferredYaw(JunctionMark mark, Float preferredYaw) {
+        if (mark == null) {
+            return;
+        }
+        mark.preferredYaw = preferredYaw;
+        save();
+    }
+
+    /** Forget one saved junction and persist the change. */
+    public static boolean removeStraight(JunctionMark mark) {
+        if (mark == null || data.straightJunctions == null) {
+            return false;
+        }
+        boolean removed = data.straightJunctions.remove(mark);
+        if (removed) {
+            save();
+        }
+        return removed;
+    }
+
     private static JunctionMark findStraight(String dimension, int x, int y, int z) {
         if (data.straightJunctions == null) {
             return null;
@@ -111,12 +146,18 @@ public final class LaneAssistConfig {
         return null;
     }
 
-    /** One junction the rider asked lane assist to always take straight. */
+    /**
+     * One junction the rider asked lane assist to remember. A {@code null}
+     * {@link #preferredYaw} means "always go straight" (the arm closest to the
+     * incoming travel direction); a value means "take the arm closest to this
+     * absolute heading".
+     */
     public static final class JunctionMark {
         public String dimension = "";
         public int x;
         public int y;
         public int z;
+        public Float preferredYaw;
 
         public JunctionMark() {}
 
@@ -148,8 +189,11 @@ public final class LaneAssistConfig {
         /** Ticks the horse may stay off the path (corner cutting, gaps) before releasing. */
         public int pathGraceTicks = 15;
 
-        /** How many blocks of missing path the trace may bridge in a straight line. */
-        public int gapBridgeBlocks = 2;
+        /**
+         * How many blocks of missing path the trace may bridge in a straight line
+         * (for example across a bridge deck that is not made of path blocks).
+         */
+        public int gapBridgeBlocks = 8;
 
         /** How many slab/stair blocks in a row may be crossed as a ramp between paths. */
         public int rampBudgetBlocks = 4;
@@ -191,7 +235,7 @@ public final class LaneAssistConfig {
         public double intersectionDecisionMargin = 6.0D;
 
         /** Outgoing arms shorter than this many blocks are not treated as a road choice. */
-        public int intersectionMinArmBlocks = 2;
+        public int intersectionMinArmBlocks = 6;
 
         /** Distance (in blocks) from the junction that counts as clear of it. */
         public double intersectionClearBlocks = 5.0D;
@@ -215,8 +259,11 @@ public final class LaneAssistConfig {
          */
         public boolean capManualSpeedToGear = true;
 
-        /** Show the small state badge next to the hotbar (Armed / Manual / Capped). */
+        /** Show the small state badge next to the hotbar (Armed / Active / Manual / Capped). */
         public boolean showHudBadge = true;
+
+        /** Mark saved junctions nearby with particles while riding (visualise remembered junctions). */
+        public boolean showJunctionMarkers = true;
 
         /** Junctions the rider marked with the remember-junction key (always go straight). */
         public List<JunctionMark> straightJunctions = new ArrayList<>();

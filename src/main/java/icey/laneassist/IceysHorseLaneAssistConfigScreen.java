@@ -406,6 +406,11 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
     private List<ActionButton> actionsFor(Category selected) {
         return switch (selected) {
             case INTERSECTIONS -> List.of(new ActionButton(
+                    Component.translatable(PREFIX + "action.manage_junctions",
+                            draft.straightJunctions == null ? 0 : draft.straightJunctions.size()),
+                    PREFIX + "action.manage_junctions.tooltip",
+                    () -> minecraft.execute(() -> minecraft.gui.setScreen(new JunctionListScreen(this, draft)))),
+                    new ActionButton(
                     Component.translatable(PREFIX + "action.clear_junctions",
                             draft.straightJunctions == null ? 0 : draft.straightJunctions.size()),
                     PREFIX + "action.clear_junctions.tooltip",
@@ -473,6 +478,7 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
                 draft.debugLog = defaults.debugLog;
                 draft.debugParticles = defaults.debugParticles;
                 draft.showHudBadge = defaults.showHudBadge;
+                draft.showJunctionMarkers = defaults.showJunctionMarkers;
             }
         }
     }
@@ -508,7 +514,7 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
                             draft.scanLengthBlocks, value -> draft.scanLengthBlocks = value),
                     intSlider(selected, "pathGraceTicks", 0, 60, 1, "unit.ticks",
                             draft.pathGraceTicks, value -> draft.pathGraceTicks = value),
-                    intSlider(selected, "gapBridgeBlocks", 0, 4, 1, "unit.blocks",
+                    intSlider(selected, "gapBridgeBlocks", 0, 16, 1, "unit.blocks",
                             draft.gapBridgeBlocks, value -> draft.gapBridgeBlocks = value),
                     intSlider(selected, "rampBudgetBlocks", 0, 8, 1, "unit.blocks",
                             draft.rampBudgetBlocks, value -> draft.rampBudgetBlocks = value),
@@ -533,6 +539,8 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
             case FEEDBACK -> List.of(
                     toggle(selected, "showMessages", draft.showMessages, value -> draft.showMessages = value),
                     toggle(selected, "showHudBadge", draft.showHudBadge, value -> draft.showHudBadge = value),
+                    toggle(selected, "showJunctionMarkers", draft.showJunctionMarkers,
+                            value -> draft.showJunctionMarkers = value),
                     toggle(selected, "debugLog", draft.debugLog, value -> draft.debugLog = value),
                     toggle(selected, "debugParticles", draft.debugParticles, value -> draft.debugParticles = value));
         };

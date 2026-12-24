@@ -126,13 +126,22 @@ public final class IntersectionScanner {
      * it has no arms.
      */
     public static Scan preferStraight(Scan scan, float travelYaw) {
+        return preferHeading(scan, travelYaw, "remembered straight");
+    }
+
+    /**
+     * Override a scan for a junction with a remembered preferred heading: pick
+     * the arm whose heading is closest to {@code targetYaw}, regardless of
+     * length, ties or open ends. Returns the scan unchanged when it has no arms.
+     */
+    public static Scan preferHeading(Scan scan, float targetYaw, String label) {
         if (scan == null || scan.arms().isEmpty()) {
             return scan;
         }
         Arm best = null;
         double bestDiff = Double.MAX_VALUE;
         for (Arm arm : scan.arms()) {
-            double diff = Math.abs(wrapDegrees(arm.yaw() - travelYaw));
+            double diff = Math.abs(wrapDegrees(arm.yaw() - targetYaw));
             if (best == null || diff < bestDiff - 1.0E-3D
                     || (Math.abs(diff - bestDiff) <= 1.0E-3D && arm.length() > best.length())) {
                 best = arm;
@@ -140,8 +149,8 @@ public final class IntersectionScanner {
             }
         }
         String reason = String.format(java.util.Locale.ROOT,
-                "remembered straight: arm yaw=%.0f len=%d (incoming yaw=%.0f, off by %.0f deg)",
-                best.yaw(), best.length(), travelYaw, bestDiff);
+                "%s: arm yaw=%.0f len=%d (target yaw=%.0f, off by %.0f deg)",
+                label, best.yaw(), best.length(), targetYaw, bestDiff);
         return new Scan(scan.junction(), scan.arms(), best, false, reason);
     }
 

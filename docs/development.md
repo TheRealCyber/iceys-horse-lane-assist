@@ -52,11 +52,14 @@ Then, in a creative world:
   (`BhHorseSteering.riddenRotation`, HEAD, cancellable, `require = 0`).
 - `mixin/AbstractHorseSpeedMixin` - caps `AbstractHorse.getRiddenSpeed` to the last selected gait gear while
   manually riding with W/A/S/D (`RETURN`, `require = 0`; composes with Better Horses' own return hook).
+- `mixin/BhGaitAnimationMixin` - restores the selected gait gear in Better Horses' animation render state
+  (`BhEquineGait.advanceFor`, before `sense`, `require = 0`) so the walk cycle matches the capped speed.
 - `IceysHorseLaneAssistClient` - key mappings (`L` toggle, `J` remember junction), HUD registration and client
   tick hook.
-- `LaneAssistHud` - Fabric API HUD element after the hotbar (state badge).
+- `LaneAssistHud` - Fabric API HUD element after the hotbar (Armed / Active / Manual / Gallop / Capped badge).
+- `JunctionListScreen` - saved-junctions list (view/change/remove remembered junctions) editing the settings draft.
 - `LaneAssistConfig` - JSON config in the Fabric config dir (`copyOf`/`apply` used by the settings screen,
-  plus `straightJunctions` / `rememberStraight` / `isRememberedStraight`).
+  plus `straightJunctions` / `rememberStraight` / `findStraightMark` / `preferredYawFor`).
 - `ModMenuIntegration` - Mod Menu entrypoint; only loaded when Mod Menu is installed.
 - `IceysHorseLaneAssistConfigScreen` - tabbed vanilla-widget settings screen (draft copy, always-visible titles,
   search filter, Reset Tab / Reset All, Copy last scan, Clear saved junctions, Done/Cancel).

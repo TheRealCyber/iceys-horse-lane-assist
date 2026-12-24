@@ -16,13 +16,17 @@ only has to steer - the server accepts the resulting vehicle movement.
 | `path.LaneFollower` | Pure steering maths: target yaw, wrap-around, turn clamping (unit tested) |
 | `mixin.BhHorseSteeringMixin` | Overrides the horse's ridden rotation while lane assist is steering |
 | `mixin.AbstractHorseSpeedMixin` | Caps `AbstractHorse.getRiddenSpeed` to the last selected gait gear for manual W/A/S/D riding (`require = 0`) |
-| `LaneAssistHud` | Fabric API HUD element after the hotbar: Armed / Manual / Gallop capped / Capped - canter badge |
+| `mixin.BhGaitAnimationMixin` | Restores the selected gait gear in Better Horses' animation render state while manually riding with the speed cap on, so the walk cycle matches the capped speed (`require = 0`) |
+| `LaneAssistHud` | Fabric API HUD element after the hotbar: Armed / Active / Manual / Gallop / Capped - canter badge |
 | `IceysHorseLaneAssistClient` | Key mappings (`L` toggle, `J` remember junction), HUD registration and client tick hook |
 | `ModMenuIntegration` / `IceysHorseLaneAssistConfigScreen` | Optional Mod Menu entrypoint and the vanilla-widget settings screen (visible titles, search, Reset Tab, copy last scan, clear junctions) |
+| `JunctionListScreen` | Saved-junctions list opened from the settings screen: view each junction's decision, change it, or remove it |
 
 ## Engagement
 
-- `L` toggles *armed*. `J` remembers the current/nearby junction as "always go straight".
+- `L` toggles *armed*. `J` remembers the current/nearby junction as "always go straight"; pressing it again
+  cycles that junction's decision through the scanned arms' headings and back to straight. If both keys are
+  bound to the same physical key, the toggle wins and no remember attempt is made.
 - While armed, lane assist engages when:
   - you are riding a horse managed by Icy's Better Horses,
   - no screen is open, free look is not held, no movement key is held, you are not braking,
@@ -33,6 +37,10 @@ only has to steer - the server accepts the resulting vehicle movement.
   assist yielded`), restores the remembered gear, marks an in-progress approach/commit junction resolved, and
   leaves lane assist armed; releasing the keys lets it re-engage once a lane is caught. Manual junction mode
   has its own rules (see [Intersections](#intersections)).
+- Chat and the player inventory are *passive* screens: lane following (including rolling manual mode) simply
+  continues while they are open. Toggle/remember keys and the movement-key yield are ignored while any screen
+  is open, so typing in chat cannot disarm lane assist or hand control back. Every other screen still pauses
+  steering as before.
 - While armed, the top gear (gallop) is checked every tick. With `dangerousMode` off (the default), a gait at
   or above `BhGears.TOP_GEAR` is shifted down to canter and
   `Max Speed not allowed with Dangerous Mode off` is shown. With Dangerous Mode on, gallop is left alone.
@@ -129,11 +137,20 @@ being merged just because each search eventually walks back up the other arm.
 Pressing `J` saves the junction currently being scanned (or the last scanned junction within about 32 blocks,
 or an on-demand scan when none is recent) as a `JunctionMark` in the config's `straightJunctions` list:
 dimension id plus block position. A junction matches when the dimension is the same, the Y difference is at most
-2 and the horizontal distance is within 3 blocks. At a remembered junction, after scanning, `preferStraight`
-picks the arm whose heading is closest to the incoming travel direction (computed from the chain step just before
-the junction); it wins regardless of arm length, decision margin, ties or open ends. The scan reason records the
-chosen arm and angular difference. Remembered junctions are kept across sessions and can be cleared from the
-Junctions tab.
+2 and the horizontal distance is within 3 blocks.
+
+Each mark may carry a `preferredYaw` (absolute arm heading in degrees). The first `J` press saves the junction
+as always straight (`preferredYaw` null); further presses cycle the decision straight -> arm 1 -> arm 2 ... ->
+straight using the arms of the current/last/on-demand scan, announcing each choice in the action bar. At a
+remembered junction, after scanning: with a preferred yaw, `preferHeading` picks the arm closest to that
+absolute heading; without one, `preferStraight` picks the arm whose heading is closest to the incoming travel
+direction (computed from the chain step just before the junction). Either way it wins regardless of arm length,
+decision margin, ties or open ends, and the scan reason records the chosen arm and angular difference.
+
+Remembered junctions are kept across sessions. While riding they are visualised with particle markers when
+`showJunctionMarkers` is on, and they can all be viewed, re-decided or removed individually on the
+**Saved junctions** screen (Junctions tab -> Saved junctions), which edits the settings draft (straight <->
+first scanned arm heading, using the controller's last seen scan) - or cleared wholesale there.
 
 ### Picking the longest road
 
@@ -217,15 +234,24 @@ off. The hook uses `require = 0` so a renamed vanilla method degrades quietly; b
 Horses' own `getRiddenSpeed` hook (it caps whatever speed is currently returned), it does not depend on mixin
 ordering. The Gears tab toggles the option.
 
+The animation follows the same gear: while `W`/`S` are held, Better Horses applies gear 0 (pass-through) and
+copies it into the render state's `gear`, so the gait weights fall back to speed-derived values - a gallop
+cycle even at a trot-capped speed. `BhGaitAnimationMixin` injects into `BhEquineGait.advanceFor` just before
+`sense(...)` (after the applied gear is copied in, before weights advance) and, for the player's own ridden
+horse with the cap on, restores `state.gear = gaitGear` whenever the applied gear is 0. Stride frequency then
+follows the (capped) forward speed as usual. `require = 0`, same gate as the speed cap.
+
 ## HUD badge
 
 `LaneAssistHud` registers a Fabric API HUD element after `VanillaHudElements.HOTBAR`. While riding a Better
 Horses horse it shows a compact badge to the right of the hotbar (or left/above when space is tight):
 
-- `Armed` (with `Gallop capped` below while Dangerous Mode is off);
-- `Manual` (with `Auto steering off` below, or `Capped - canter` while manual `W/A/S/D` speed is capped);
+- `Armed` (white) when armed but not steering, `Active` (green) while actually steering along the lane - both
+  with `Gallop capped` below while Dangerous Mode is off, or `Gallop` (green) when the top gear is selected;
+- `Manual` (with `Auto steering off` below, or `Capped - canter` while manual `W/A/S/D` speed is capped, or
+  `Gallop` at max gear);
 - `Capped - canter` (and other gait names) when lane assist is off but the manual speed cap is active while
-  holding a movement key.
+  holding a movement key - or just `Gallop` in green at max gear, where nothing is capped.
 
 Disable it with `showHudBadge: false`.
 
@@ -239,11 +265,12 @@ Disable it with `showHudBadge: false`.
 - The junction scanner reads only loaded chunks on the client. Roads that run past the scan limit or into an
   unloaded chunk are treated as unknown rather than guessed, which is why those junctions hand over to rolling
   manual mode instead of guessing.
-- In manual mode the horse keeps walking at walk gear; it does not stop on its own. Open an inventory or use
-  free look to pause the game-side steering, select another gait gear to take over, or press `L` to disarm.
+- In manual mode the horse keeps walking at walk gear; it does not stop on its own. Chat and the player
+  inventory no longer pause it (lane following continues while they are open) - use free look or another
+  screen to pause the game-side steering, select another gait gear to take over, or press `L` to disarm.
 - The settings screen only appears when Mod Menu is installed. Without it, edit the JSON config file; it is
   re-read on startup (the settings screen is the quickest way to write a fresh file with every key).
-- If Icy's Better Horses or vanilla renames a method a mixin targets, the steering or speed cap degrades
-  quietly instead of crashing (`require = 0`).
+- If Icy's Better Horses or vanilla renames a method a mixin targets, the steering, speed cap or gait
+  animation degrades quietly instead of crashing (`require = 0`).
 - Remembered junctions match by dimension, Y within 2 blocks and horizontal distance within 3 blocks; a
   remembered junction overrides the scan even if the straight arm is shorter than a side road.

@@ -15,7 +15,8 @@ import net.minecraft.world.entity.animal.equine.AbstractHorse;
 
 /**
  * Small state badge next to the hotbar while riding a Better Horses horse:
- * Armed, Manual, and speed Capped. Drawn as a HUD element after the hotbar.
+ * Armed, Active (steering), Manual, Gallop and speed Capped. Drawn as a HUD
+ * element after the hotbar.
  */
 public final class LaneAssistHud {
 
@@ -23,6 +24,7 @@ public final class LaneAssistHud {
             IceysHorseLaneAssist.MOD_ID, "lane_badge");
 
     private static final int GREEN = 0xFF8CE28C;
+    private static final int WHITE = 0xFFE8E8E8;
     private static final int GOLD = 0xFFFFD866;
     private static final int GREY = 0xFFC8C8C8;
     private static final int BACKGROUND = 0xB0101010;
@@ -51,13 +53,18 @@ public final class LaneAssistHud {
         }
         LaneAssistController controller = LaneAssistController.INSTANCE;
         boolean armed = controller.isArmed();
+        boolean steering = controller.isSteering();
         boolean manual = controller.isManualMode() || controller.isRiderControl();
-        boolean keysDown = mc.options.keyUp.isDown() || mc.options.keyDown.isDown()
-                || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown();
+        boolean keysDown = mc.gui.screen() == null && (mc.options.keyUp.isDown()
+                || mc.options.keyDown.isDown() || mc.options.keyLeft.isDown()
+                || mc.options.keyRight.isDown());
+        int gaitGear = IHorseData.of(horse).bh_getGaitGear();
         int capGear = GaitPolicy.manualSpeedCapGear(cfg.capManualSpeedToGear,
-                IHorseData.of(horse).bh_getGaitGear(), BhGears.TOP_GEAR);
-        boolean capActive = capGear > 0 && keysDown;
-        if (!armed && !capActive) {
+                gaitGear, BhGears.TOP_GEAR);
+        // At the top gear nothing is capped - the horse is simply at full speed.
+        boolean topSelected = gaitGear >= BhGears.TOP_GEAR;
+        boolean capActive = capGear > 0 && capGear < BhGears.TOP_GEAR && keysDown;
+        if (!armed && !manual && !capActive && !(topSelected && keysDown)) {
             return;
         }
 
@@ -70,21 +77,39 @@ public final class LaneAssistHud {
             firstColor = GOLD;
             if (capActive) {
                 second = cappedGear(capGear);
+            } else if (topSelected && keysDown) {
+                second = Component.translatable("hud.iceys-horse-lane-assist.gallop");
+                secondColor = GREEN;
             } else {
                 second = Component.translatable("hud.iceys-horse-lane-assist.off");
                 secondColor = GREY;
             }
-        } else if (armed) {
-            first = Component.translatable("hud.iceys-horse-lane-assist.armed");
+        } else if (steering) {
+            first = Component.translatable("hud.iceys-horse-lane-assist.active");
             firstColor = GREEN;
-            if (!cfg.dangerousMode) {
+            if (topSelected) {
+                second = Component.translatable("hud.iceys-horse-lane-assist.gallop");
+                secondColor = GREEN;
+            } else if (!cfg.dangerousMode) {
                 second = Component.translatable("hud.iceys-horse-lane-assist.gallop_blocked");
             }
-        } else {
+        } else if (armed) {
+            first = Component.translatable("hud.iceys-horse-lane-assist.armed");
+            firstColor = WHITE;
+            if (topSelected) {
+                second = Component.translatable("hud.iceys-horse-lane-assist.gallop");
+                secondColor = GREEN;
+            } else if (!cfg.dangerousMode) {
+                second = Component.translatable("hud.iceys-horse-lane-assist.gallop_blocked");
+            }
+        } else if (capActive) {
             // Lane assist is off, but manual W/A/S/D speed is being capped to
             // the last selected gear.
             first = cappedGear(capGear);
             firstColor = GOLD;
+        } else {
+            first = Component.translatable("hud.iceys-horse-lane-assist.gallop");
+            firstColor = GREEN;
         }
 
         Font font = mc.font;
@@ -112,7 +137,7 @@ public final class LaneAssistHud {
 
         extractor.fill(x - 1, y - 1, x + boxWidth + 1, y + boxHeight + 1, BORDER);
         extractor.fill(x, y, x + boxWidth, y + boxHeight, BACKGROUND);
-        int accent = firstColor == GREEN ? GREEN : GOLD;
+        int accent = firstColor == GREEN || secondColor == GREEN ? GREEN : GOLD;
         extractor.fill(x, y, x + 2, y + boxHeight, accent);
         extractor.text(font, first, x + 6, y + 2, firstColor, true);
         if (second != null) {

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.7.0
+
+- Junction memory is now fully manageable:
+  - Pressing `J` near a junction saves it as "always go straight"; pressing `J` again cycles the decision through
+    the scanned arms' headings (take yaw X°) and back to straight, shown in the action bar each time.
+  - New **Saved junctions** screen (Junctions tab): lists every remembered junction with its dimension, position
+    and decision; per junction you can change the decision (straight / scanned heading) or remove just that one.
+  - New `showJunctionMarkers` option (default on): saved junctions near you are marked with particles while
+    riding, so you can see which junctions have a remembered decision.
+- Fixed a spurious "No junction nearby to remember" message when disarming: if the toggle and remember keys share
+  one physical key, the toggle now wins and no remember attempt is made. Keys typed into any open screen are
+  likewise ignored for both keys.
+- Keeps driving with chat or the player inventory open: lane following (including rolling manual mode) continues
+  while those passive screens are open; keys typed into them are ignored, and all other screens still pause
+  steering as before.
+- HUD badge states: `Active` (green) while actually steering, `Armed` (white) when armed but not on a lane,
+  `Manual`, and - at the top gear - `Gallop` in green instead of "Capped - gallop" (at max gear nothing is
+  capped). Below-top manual caps still read `Capped - canter` etc.
+- Manual speed cap now also matches the animation: while holding W/A/S/D with the cap on, the walk cycle uses the
+  selected gait gear instead of Better Horses' gear-0 pass-through gallop cycle (`BhGaitAnimationMixin`,
+  `require = 0`).
+- Longer bridges: `gapBridgeBlocks` slider now goes to 16 and defaults to 8 (was 2, slider max 4), so bridges
+  whose deck is not made of path blocks are crossed instead of skipped.
+- Defaults adopted from a real-world config review: `gapBridgeBlocks` 8 and `intersectionMinArmBlocks` 6
+  (short stub arms are not treated as road choices).
+- New mod icon.
+- Tests: 40 passing - added remembered-heading override and long bridge-deck tracing tests.
+
 ## 0.6.1
 
 - Settings screen polish:

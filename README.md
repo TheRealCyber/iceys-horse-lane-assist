@@ -18,12 +18,13 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 - **Real intersection detection** - straight roads, wide roads, plain bends and slab bumps are never mistaken for junctions; only a road that actually branches into two or more ways (T, Y, crossroads) counts.
 - **Obstacle-split merging** - outgoing arms that rejoin within `intersectionMergeBlocks` (default 16 blocks) count as one road split around an obstacle such as a stall, post or small island, instead of two tied choices. A simple split that rejoins is not a junction at all. Set to 0 to disable merging.
 - **Longest-road pick** - at a junction the horse slows to walk, follows each outgoing arm as far as it can (`intersectionScanBlocks`, default 64) and automatically takes the longest continuous road when it wins clearly.
-- **Junction memory ("always go straight")** - press `J` near a scanned junction to remember it as always straight. At a remembered junction lane assist takes the arm closest to your incoming direction, even if the roads are tied or another road is longer. Saved per dimension and persisted in the config; clear them from the Junctions tab.
+- **Junction memory ("always go straight")** - press `J` near a scanned junction to remember it as always straight; press `J` again to cycle the decision through the scanned arms (take a specific yaw) and back. At a remembered junction lane assist takes that arm even if the roads are tied or another road is longer. Saved junctions show as particle markers nearby (toggleable), are listed with their decision on the **Saved junctions** screen (Junctions tab) where you can change or remove them one by one, and persist in the config per dimension.
 - **Rolling manual mode** - if the roads are tied, still running at the scan limit, or run into an unloaded chunk, the horse does **not** stop. It keeps walking at the lowest gear, shows `Manual mode - steer onto a road`, and leaves steering to you. As soon as you are clear of the junction and heading down a lane, `Path detected` appears and lane assist snaps straight back on, restoring your gear. If you never touch the controls on a straight road, it simply walks through and picks the lane up on the other side.
 - **Dangerous Mode (off by default)** - while lane assist is armed, gallop (the top gear) is not allowed. Shifting to gallop drops the horse to canter automatically and shows `Max Speed not allowed with Dangerous Mode off`. Turn Dangerous Mode on in the settings screen to allow gallop again.
 - **Manual W/A/S/D yield** - pressing `W`, `A`, `S` or `D` while lane assist is steering hands control straight back to you (`Manual control - lane assist yielded`), restores your gear and keeps lane assist armed. Release the keys and it re-engages once a lane is caught. An approach/commit junction is marked resolved when you take over, so it does not immediately grab the reins again.
-- **Gear speed cap for manual riding** - with `capManualSpeedToGear` on (default), manual `W/A/S/D` riding never exceeds the speed of the last selected gait gear: if you picked canter, holding `W` stays at canter instead of full vanilla speed. Works whether lane assist is armed or off (Gears tab).
-- **HUD state badge** - a small badge next to the hotbar shows the lane assist state: `Armed`, `Manual`, `Gallop capped`, or `Capped - canter` while manual speed is capped with lane assist off. Toggle in the Feedback tab.
+- **Gear speed cap for manual riding** - with `capManualSpeedToGear` on (default), manual `W/A/S/D` riding never exceeds the speed of the last selected gait gear: if you picked canter, holding `W` stays at canter instead of full vanilla speed - and the walk-cycle animation matches the capped gait instead of galloping in place. Works whether lane assist is armed or off (Gears tab).
+- **Keeps driving with chat/inventory open** - opening chat or your inventory no longer stops lane following; the horse keeps going while you type or manage items (keys typed into those screens are ignored). Other screens still pause steering.
+- **HUD state badge** - a small badge next to the hotbar shows the lane assist state: `Armed` when ready, `Active` (green) while actually steering, `Manual` after a yield, `Gallop` (green) at max gear, `Gallop capped` with Dangerous Mode off, or `Capped - canter` while manual speed is capped with lane assist off. Toggle in the Feedback tab.
 - **Settings screen** - with [Mod Menu](https://modrinth.com/mod/modmenu) installed, all options are available in a tabbed config screen (Overview, Junctions, Lane Keeping, Gears, Feedback). Every setting's title is always visible, a search box filters across all tabs, **Reset Tab** resets just one category, **Copy last scan** copies the latest junction scan line, and **Clear saved junctions** removes remembered junctions. Done saves, Cancel/Esc reverts.
 - **Speed-aware steering** - the turn rate is capped per gait, so a walk can pivot tightly and a gallop takes a wide line.
 - **Automatic gear-down in bends** - sharp turns shift the gait down for you (visible in the gait HUD), and the gear comes back once the road straightens.
@@ -51,11 +52,11 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 | Key | Action |
 |---|---|
 | `L` (rebindable) | Arm / disarm lane assist |
-| `J` (rebindable) | Remember the current/nearby junction as "always go straight" |
+| `J` (rebindable) | Remember the current/nearby junction; press again to cycle which arm it takes |
 
 While armed, lane assist engages by itself when the horse is cruising on a path. Pressing `W`, `A`, `S` or `D` while it is steering immediately hands control back to you and restores your gear; releasing the keys lets armed lane assist re-engage once a lane is caught. Pressing `L` disarms it. With lane assist off, `capManualSpeedToGear` still caps manual `W/A/S/D` speed to the last selected gait gear. In manual mode at an intersection the horse keeps walking at walk gear while you steer onto a road (`S` brakes/backs up rather than cancelling, and `L` disarms and restores your previous gear). Choosing trot or a higher gear during manual mode also counts as taking over.
 
-Press `J` when a junction is being scanned (or within about 32 blocks of the last scan) to save it as always straight. At that junction lane assist picks the arm closest to your incoming direction regardless of arm length, ties or open ends. Saved junctions are stored in the config's `straightJunctions` list and can be cleared from the Junctions tab.
+Press `J` when a junction is being scanned (or within about 32 blocks of the last scan) to save it as always straight. Press `J` again at the same junction to cycle the decision through the scanned arms' headings (the action bar shows e.g. `Junction decision: take yaw -146°`), and once more to return to always straight. At a remembered junction lane assist takes that arm regardless of arm length, ties or open ends. Saved junctions are stored in the config's `straightJunctions` list, marked with particles nearby while riding, and can be viewed, changed or removed individually on the **Saved junctions** screen (Junctions tab) - or all cleared there. If both lane-assist keys are bound to the same physical key, the toggle wins and no remember attempt is made.
 
 ## Configuration
 
@@ -69,7 +70,7 @@ With Mod Menu installed, open the mod list and click the settings button next to
 | `lookaheadBlocks` | `4` | How far ahead the horse aims |
 | `scanLengthBlocks` | `12` | How far the path is traced each tick |
 | `pathGraceTicks` | `15` | Ticks the horse may leave the path before releasing |
-| `gapBridgeBlocks` | `2` | Missing path blocks that can be bridged in a straight line |
+| `gapBridgeBlocks` | `8` | Missing path blocks that can be bridged in a straight line (e.g. across a bridge deck); slider goes to 16 |
 | `rampBudgetBlocks` | `4` | Slab/stair blocks in a row that may be crossed as a ramp |
 | `maxStepUp` | `1.0` | Tallest climb accepted between two lane blocks |
 | `maxStepDown` | `2.0` | Deepest drop accepted between two lane blocks |
@@ -83,13 +84,14 @@ With Mod Menu installed, open the mod list and click the settings button next to
 | `intersectionScanBlocks` | `64` | How far each outgoing arm is followed while looking for the longest road |
 | `intersectionScanCells` | `4096` | Maximum lane cells explored per arm |
 | `intersectionDecisionMargin` | `6.0` | Blocks the winning road must beat the runner-up by |
-| `intersectionMinArmBlocks` | `2` | Outgoing arms shorter than this are not a road choice |
+| `intersectionMinArmBlocks` | `6` | Outgoing arms shorter than this are not a road choice |
 | `intersectionClearBlocks` | `5.0` | Distance from the junction that counts as clear of it |
 | `intersectionMergeBlocks` | `16` | Outgoing arms reconnecting within this many blocks of the junction count as one road split around an obstacle; 0 disables merging |
 | `manualPathMinBlocks` | `4` | Lane blocks ahead needed before manual riding counts as a road and lane assist snaps back on |
 | `stuckReleaseTicks` | `40` | Ticks without progress before lane assist lets go |
 | `capManualSpeedToGear` | `true` | Cap manual W/A/S/D speed to the last selected gear (works with lane assist on or off) |
 | `showHudBadge` | `true` | Show the state badge next to the hotbar |
+| `showJunctionMarkers` | `true` | Mark saved junctions nearby with particles while riding |
 | `debugParticles` | `false` | Draw the traced path in the world |
 | `debugLog` | `false` | Log `[lane]` state, scan and junction lines (turn on when reporting an issue) |
 | `showMessages` | `true` | Show action bar feedback |
@@ -115,14 +117,14 @@ Each tick, while you are riding a Better Horses horse:
 1. The blocks under the horse are probed for the path tag.
 2. A chain is walked forward from the horse along connected path blocks, bridging small gaps, and re-centring on the path's cross-section.
 3. Real junctions ahead are detected separately: a small bubble is cut out of the lane and the remaining lane is grouped into arms - a straight road, wide road or bend leaves one outgoing arm, while a T, Y or crossroads leaves two or more. Each outgoing arm is followed by a bounded breadth-first search for the longest continuous road (following ramps, stopping at slab markers and ignoring loops/wide-road parallel columns). Arms that reconnect within `intersectionMergeBlocks` of the junction are merged, so a road split around an obstacle counts once instead of as a tie.
-4. Remembered junctions override the pick: the arm whose heading is closest to the incoming travel direction wins even if it is shorter or the scan was ambiguous. Pressing `J` saves the current/nearby junction into the config.
+4. Remembered junctions override the pick: with no preferred heading, the arm closest to the incoming travel direction wins even if it is shorter or the scan was ambiguous; with one (set by pressing `J` repeatedly, or on the Saved junctions screen), the arm closest to that absolute yaw wins. Pressing `J` saves the current/nearby junction into the config. Saved junctions are marked with particles while you ride.
 5. On a clear winner the horse drops to walk, steers through the junction along the chosen arm, records the junction as resolved so it cannot retrigger, and restores the remembered gear once clear.
 6. On a tie, scan limit or unloaded chunk the horse walks up to the junction, shows `Manual mode - steer onto a road` and keeps walking at walk gear with steering left to the rider. As soon as it is clear of the junction, has a lane ahead and is not heading back at the junction, `Path detected` appears and lane assist snaps back on, restoring the remembered gear. Resolved junctions stay suppressed until well clear.
 7. The horse's target yaw is computed toward a lookahead point on the chain, and the yaw is turned toward it with a per-gait turn limit. The override is injected into Better Horses' own ridden-rotation logic, so free look and the rest of its riding features keep working.
 8. Pressing `W`, `A`, `S` or `D` while steering yields immediately, restores gear and keeps lane assist armed; releasing the keys lets it re-engage.
 9. If the bend is sharper than the configured angle, the gait is shifted down through Better Horses' gear controller and restored later.
 10. With Dangerous Mode off (the default), shifting to gallop while lane assist is armed is immediately undone to canter with `Max Speed not allowed with Dangerous Mode off`.
-11. Riding manually with `W/A/S/D`, a small hook on `AbstractHorse.getRiddenSpeed` caps the ridden speed to the last selected Better Horses gait gear when `capManualSpeedToGear` is on, whether lane assist is armed or off.
+11. Riding manually with `W/A/S/D`, a small hook on `AbstractHorse.getRiddenSpeed` caps the ridden speed to the last selected Better Horses gait gear when `capManualSpeedToGear` is on, whether lane assist is armed or off, and a second hook restores that gear in the animation render state so the walk cycle matches the capped speed.
 12. A HUD element after the hotbar shows the state badge (`Armed` / `Manual` / `Gallop capped` / `Capped - canter`).
 
 Older config files load fine: missing keys use defaults and removed keys (the 0.4.0 junction keys `continuityProbeBlocks`, `continuityTolerance`, `ambiguityMargin`, `intersectionHold`, `intersectionLookaheadBlocks`, `intersectionTimeoutTicks`, `intersectionAlignDegrees`, and 0.5.0's `manualReleaseTicks`) are ignored.

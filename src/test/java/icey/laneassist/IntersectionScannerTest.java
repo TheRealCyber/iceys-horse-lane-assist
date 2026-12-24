@@ -356,6 +356,28 @@ class IntersectionScannerTest {
     }
 
     @Test
+    void rememberedHeadingPicksClosestAbsoluteYawOverLongerArms() {
+        LanePath.GridPos at = new LanePath.GridPos(0, 0, 0);
+        IntersectionScanner.Arm north =
+                new IntersectionScanner.Arm(at, NORTH, 5, false, List.of());
+        IntersectionScanner.Arm east =
+                new IntersectionScanner.Arm(at, EAST, 30, false, List.of());
+        IntersectionScanner.Junction junction =
+                new IntersectionScanner.Junction(3, at, List.of(east, north));
+        IntersectionScanner.Scan scan =
+                new IntersectionScanner.Scan(junction, junction.arms(), null, true, "tie");
+
+        IntersectionScanner.Scan headed =
+                IntersectionScanner.preferHeading(scan, NORTH, "remembered heading");
+        assertFalse(headed.ambiguous());
+        assertEquals(north, headed.chosen());
+        assertEquals(NORTH, headed.chosen().yaw());
+        assertTrue(headed.reason().startsWith("remembered heading"));
+
+        assertNull(IntersectionScanner.preferHeading(null, NORTH, "x"));
+    }
+
+    @Test
     void narrowBendAndSlabBumpAreNotIntersections() {
         TestView bend = new TestView();
         bend.vertical(2, 1, 12);

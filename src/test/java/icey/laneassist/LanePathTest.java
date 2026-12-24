@@ -110,6 +110,21 @@ class LanePathTest {
     }
 
     @Test
+    void bridgesLongBridgeDeckWhenBudgetAllows() {
+        // A 6-block non-path deck (bridge) between path blocks.
+        LanePath.PathView view = grid("##......##");
+        List<LanePath.GridPos> chain = LanePath.trace(
+                view, new LanePath.GridPos(0, 0, 0), EAST,
+                new LanePath.TraceOptions(12, 8, 4, 1.0D, 2.0D)).chain();
+        assertTrue(chain.contains(new LanePath.GridPos(8, 0, 0)));
+
+        List<LanePath.GridPos> shortChain = LanePath.trace(
+                view, new LanePath.GridPos(0, 0, 0), EAST,
+                new LanePath.TraceOptions(12, 2, 4, 1.0D, 2.0D)).chain();
+        assertEquals(new LanePath.GridPos(1, 0, 0), shortChain.get(shortChain.size() - 1));
+    }
+
+    @Test
     void doesNotBridgeWithoutBudget() {
         LanePath.PathView view = grid("##..##");
         List<LanePath.GridPos> chain = LanePath.trace(
