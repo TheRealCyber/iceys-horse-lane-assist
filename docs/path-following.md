@@ -37,10 +37,11 @@ only has to steer - the server accepts the resulting vehicle movement.
   assist yielded`), restores the remembered gear, marks an in-progress approach/commit junction resolved, and
   leaves lane assist armed; releasing the keys lets it re-engage once a lane is caught. Manual junction mode
   has its own rules (see [Intersections](#intersections)).
-- Chat and the player inventory are *passive* screens: lane following (including rolling manual mode) simply
-  continues while they are open. Toggle/remember keys and the movement-key yield are ignored while any screen
-  is open, so typing in chat cannot disarm lane assist or hand control back. Every other screen still pauses
-  steering as before.
+- Chat and the inventory screens are *passive*: lane following (including rolling manual mode) simply
+  continues while they are open - the player inventory, the horse/mount inventory the inventory key opens
+  while riding (`AbstractMountInventoryScreen`), and the creative inventory. Toggle/remember keys and the
+  movement-key yield are ignored while any screen is open, so typing in chat cannot disarm lane assist or hand
+  control back. Every other screen still pauses steering as before.
 - While armed, the top gear (gallop) is checked every tick. With `dangerousMode` off (the default), a gait at
   or above `BhGears.TOP_GEAR` is shifted down to canter and
   `Max Speed not allowed with Dangerous Mode off` is shown. With Dangerous Mode on, gallop is left alone.
@@ -155,7 +156,7 @@ first scanned arm heading, using the controller's last seen scan) - or cleared w
 ### Picking the longest road
 
 Each outgoing arm is followed from its first block by a bounded breadth-first search (`intersectionScanBlocks`
-default 64, `intersectionScanCells` default 4096) using the same lane rules as the follower: slab/stair ramps
+default 64, `intersectionScanCells` default 2048) using the same lane rules as the follower: slab/stair ramps
 must change height monotonically, a slab row that returns to the same level is a marker and interrupts the road,
 and short gaps can be bridged. Breadth-first distance makes loops terminate and stops a wide road's parallel
 columns from inflating a score.
@@ -265,8 +266,8 @@ Disable it with `showHudBadge: false`.
 - The junction scanner reads only loaded chunks on the client. Roads that run past the scan limit or into an
   unloaded chunk are treated as unknown rather than guessed, which is why those junctions hand over to rolling
   manual mode instead of guessing.
-- In manual mode the horse keeps walking at walk gear; it does not stop on its own. Chat and the player
-  inventory no longer pause it (lane following continues while they are open) - use free look or another
+- In manual mode the horse keeps walking at walk gear; it does not stop on its own. Chat and the inventory
+  screens no longer pause it (lane following continues while they are open) - use free look or another
   screen to pause the game-side steering, select another gait gear to take over, or press `L` to disarm.
 - The settings screen only appears when Mod Menu is installed. Without it, edit the JSON config file; it is
   re-read on startup (the settings screen is the quickest way to write a fresh file with every key).

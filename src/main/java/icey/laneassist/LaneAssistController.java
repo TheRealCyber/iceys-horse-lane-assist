@@ -11,6 +11,8 @@ import icey.laneassist.path.ManualPathPolicy;
 import icey.laneassist.path.PathProbe;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractMountInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -479,8 +481,10 @@ public final class LaneAssistController {
             return;
         }
         // Rescan as the horse walks closer: unloaded chunks may have loaded or
-        // the arm lengths may have become clearer.
-        if (level.getGameTime() % 4L == 0L) {
+        // the arm lengths may have become clearer. Every 12 ticks is plenty at
+        // walk speed and keeps the expensive junction plans off most ticks
+        // (rescanning every 4 ticks caused visible frame hitches on approach).
+        if (level.getGameTime() % 12L == 0L) {
             IntersectionScanner.Scan scan = IntersectionScanner.scan(view, chain, horse.getYRot(),
                     cfg.intersectionApproachBlocks, scannerOptions(cfg));
             if (scan != null) {
@@ -873,9 +877,17 @@ public final class LaneAssistController {
                 && dx * dx + dz * dz <= LaneAssistConfig.JUNCTION_MATCH_RADIUS * LaneAssistConfig.JUNCTION_MATCH_RADIUS;
     }
 
-    /** True for screens where lane following simply continues (chat, player inventory). */
+    /**
+     * True for screens where lane following simply continues: chat and every
+     * inventory screen - including the horse/mount inventory that the
+     * inventory key opens while riding (missing that one made the horse drive
+     * off straight ahead under cruise while its inventory was open).
+     */
     private static boolean isPassiveScreen(Minecraft mc) {
-        return mc.gui.screen() instanceof ChatScreen || mc.gui.screen() instanceof InventoryScreen;
+        return mc.gui.screen() instanceof ChatScreen
+                || mc.gui.screen() instanceof InventoryScreen
+                || mc.gui.screen() instanceof AbstractMountInventoryScreen
+                || mc.gui.screen() instanceof CreativeModeInventoryScreen;
     }
 
     /** Small particle markers over saved junctions near the horse (the visualise toggle). */

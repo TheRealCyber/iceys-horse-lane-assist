@@ -82,7 +82,7 @@ With Mod Menu installed, open the mod list and click the settings button next to
 | `intersectionsEnabled` | `true` | Handle real intersections (slow to walk, pick the longest road, or roll on in manual mode) |
 | `intersectionApproachBlocks` | `10` | How far before a junction the horse slows to walk and evaluates it |
 | `intersectionScanBlocks` | `64` | How far each outgoing arm is followed while looking for the longest road |
-| `intersectionScanCells` | `4096` | Maximum lane cells explored per arm |
+| `intersectionScanCells` | `2048` | Maximum lane cells explored per arm (lower = cheaper junction scans) |
 | `intersectionDecisionMargin` | `6.0` | Blocks the winning road must beat the runner-up by |
 | `intersectionMinArmBlocks` | `6` | Outgoing arms shorter than this are not a road choice |
 | `intersectionClearBlocks` | `5.0` | Distance from the junction that counts as clear of it |

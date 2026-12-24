@@ -52,6 +52,7 @@ public final class IntersectionScanner {
     private static final int[][] DIRS = {
             {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}
     };
+    private static final int[] DYS = {0, 1, -1};
 
     /** Smallest bubble first (1-wide lanes), larger ones only if arms would merge. */
     private static final double[] BUBBLE_RADII = {1.5D, 2.5D, 3.5D, 4.5D};
@@ -439,7 +440,7 @@ public final class IntersectionScanner {
         List<LanePath.GridPos> result = new ArrayList<>();
         double currentTop = view.surfaceTop(current);
         for (int[] dir : DIRS) {
-            for (int dy : new int[]{0, 1, -1}) {
+            for (int dy : DYS) {
                 LanePath.GridPos candidate = current.offset(dir[0], dy, dir[1]);
                 if (!isLane(view, candidate)) {
                     continue;
@@ -501,6 +502,10 @@ public final class IntersectionScanner {
         private final Options options;
         private final Set<LanePath.GridPos> blocked;
         private int nodesLeft;
+        private double dirX;
+        private double dirZ;
+        /** Gap-jump candidates already probed and found not to be path (per search). */
+        private final Set<LanePath.GridPos> gapMisses = new HashSet<>();
 
         private Search(LanePath.PathView view, Options options, Set<LanePath.GridPos> blocked) {
             this.view = view;
@@ -509,6 +514,8 @@ public final class IntersectionScanner {
         }
 
         private PathResult run(LanePath.GridPos start, double dirX, double dirZ) {
+            this.dirX = dirX;
+            this.dirZ = dirZ;
             nodesLeft = Math.max(1, options.maxScanCells());
             int maxDistance = Math.max(1, options.maxScanBlocks());
             double startTop = view.surfaceTop(start);
@@ -579,7 +586,7 @@ public final class IntersectionScanner {
             List<StepState> cells = new ArrayList<>();
             boolean unknown = false;
             for (int[] dir : DIRS) {
-                for (int dy : new int[]{0, 1, -1}) {
+                for (int dy : DYS) {
                     LanePath.GridPos candidate = current.offset(dir[0], dy, dir[1]);
                     if (states.containsKey(candidate) || blocked.contains(candidate)) {
                         continue;
@@ -601,12 +608,22 @@ public final class IntersectionScanner {
             }
             if (cells.isEmpty() && options.gapBridgeBlocks() > 0) {
                 for (int[] dir : DIRS) {
+                    // Gap jumps go forward-ish only: backward jumps mostly re-probe
+                    // the road the search came from and the blocked junction area,
+                    // which is where most of the wasted probing happened.
+                    if (dir[0] * dirX + dir[1] * dirZ < -1.0E-9D) {
+                        continue;
+                    }
                     for (int distance = 2; distance <= options.gapBridgeBlocks() + 1; distance++) {
                         boolean added = false;
-                        for (int dy : new int[]{0, 1, -1}) {
+                        for (int dy : DYS) {
                             LanePath.GridPos candidate = current.offset(dir[0] * distance, dy, dir[1] * distance);
                             if (states.containsKey(candidate) || blocked.contains(candidate)
-                                    || !view.isKnown(candidate) || !view.isPath(candidate)) {
+                                    || !view.isKnown(candidate) || gapMisses.contains(candidate)) {
+                                continue;
+                            }
+                            if (!view.isPath(candidate)) {
+                                gapMisses.add(candidate);
                                 continue;
                             }
                             double top = view.surfaceTop(candidate);

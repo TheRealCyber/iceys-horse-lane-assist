@@ -47,7 +47,8 @@ Then, in a creative world:
 - `path/ManualPathPolicy` - pure gating rules for "Path detected" while riding manually.
 - `GaitPolicy` - pure Dangerous Mode gear rules, manual speed-cap gear selection and gait names.
 - `path/LaneFollower` - yaw maths and per-gait turn limits. Pure Java.
-- `path/PathProbe` - block tag probing under the horse.
+- `path/PathProbe` - block tag probing under the horse; surface and collision-top results are cached per
+  `BlockState` (the scanner probes tens of thousands of cells per scan).
 - `mixin/BhHorseSteeringMixin` - the steering hook into Icy's Better Horses
   (`BhHorseSteering.riddenRotation`, HEAD, cancellable, `require = 0`).
 - `mixin/AbstractHorseSpeedMixin` - caps `AbstractHorse.getRiddenSpeed` to the last selected gait gear while

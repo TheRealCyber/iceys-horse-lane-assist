@@ -229,7 +229,7 @@ public final class LaneAssistConfig {
         public int intersectionScanBlocks = 64;
 
         /** Maximum lane cells explored per arm while searching. */
-        public int intersectionScanCells = 4096;
+        public int intersectionScanCells = 2048;
 
         /** The longest road must beat the runner-up by at least this many blocks to be chosen. */
         public double intersectionDecisionMargin = 6.0D;

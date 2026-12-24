@@ -36,25 +36,45 @@ public final class PathProbe {
 
     private static final double[] SAMPLES = {0.0D, 0.6D, -0.6D};
 
+    // BlockState -> surface / collision-top caches. The junction scanner probes
+    // tens of thousands of cells per scan; tag checks and collision-shape
+    // queries dominate that cost, and both depend only on the block state, so
+    // they are computed once per distinct state instead of once per cell.
+    // Only the client tick thread probes blocks, so plain HashMaps are fine.
+    private static final java.util.Map<BlockState, Surface> SURFACE_CACHE = new java.util.HashMap<>();
+    private static final java.util.Map<BlockState, Double> TOP_CACHE = new java.util.HashMap<>();
+
     private PathProbe() {}
 
     public static Surface surfaceAt(Level level, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
+        Surface cached = SURFACE_CACHE.get(state);
+        if (cached != null) {
+            return cached;
+        }
         // dirt_path is checked directly as well: on a multiplayer server the
         // client-side mod's block tag is not sent to the client by the server.
+        Surface surface;
         if (state.is(Blocks.DIRT_PATH) || state.is(PATH_BLOCKS)) {
-            return Surface.PATH;
+            surface = Surface.PATH;
+        } else if (state.getBlock() instanceof SlabBlock || state.getBlock() instanceof StairBlock) {
+            surface = Surface.RAMP;
+        } else {
+            surface = Surface.NONE;
         }
-        if (state.getBlock() instanceof SlabBlock || state.getBlock() instanceof StairBlock) {
-            return Surface.RAMP;
-        }
-        return Surface.NONE;
+        SURFACE_CACHE.put(state, surface);
+        return surface;
     }
 
     /** Top of the block's collision shape in world coordinates. */
     public static double surfaceTop(Level level, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
-        return pos.getY() + state.getCollisionShape(level, pos).max(Direction.Axis.Y);
+        Double cached = TOP_CACHE.get(state);
+        if (cached == null) {
+            cached = state.getCollisionShape(level, pos).max(Direction.Axis.Y);
+            TOP_CACHE.put(state, cached);
+        }
+        return pos.getY() + cached;
     }
 
     /** The lane block under the horse (path or ramp), or {@code null}. */

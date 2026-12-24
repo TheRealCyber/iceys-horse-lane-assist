@@ -64,6 +64,7 @@ public final class LanePath {
     private static final int[][] DIRS = {
             {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}
     };
+    private static final int[] DYS = {0, 1, -1};
 
     private LanePath() {}
 
@@ -116,7 +117,7 @@ public final class LanePath {
             if (straightness <= bestStraight) {
                 continue;
             }
-            for (int dy : new int[]{0, 1, -1}) {
+            for (int dy : DYS) {
                 GridPos candidate = current.offset(dir[0], dy, dir[1]);
                 if (visited.contains(candidate)) {
                     continue;
@@ -153,7 +154,7 @@ public final class LanePath {
             if (dx == 0 && dz == 0) {
                 continue;
             }
-            for (int dy : new int[]{0, 1, -1}) {
+            for (int dy : DYS) {
                 GridPos candidate = current.offset(dx, dy, dz);
                 if (visited.contains(candidate) || !view.isPath(candidate)) {
                     continue;

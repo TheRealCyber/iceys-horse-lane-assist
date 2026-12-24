@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.2
+
+- Performance: junction scans no longer hitch the frame rate on approach.
+  - Block surface/collision lookups are cached per block state (`PathProbe`), instead of re-checking tags and
+    shapes for every probed cell of every scan.
+  - The longest-road search now defaults to `intersectionScanCells` 2048 (was 4096): a junction plan measured
+    ~4x cheaper in a synthetic benchmark (43 ms -> 11 ms of pure logic at gap bridging 8).
+  - The search's gap jumping only probes forward-ish directions and memoises misses, instead of probing
+    backwards into the junction it came from.
+  - APPROACH rescans now run every 12 ticks instead of every 4 (plenty at walk speed); previously the full
+    junction plan re-ran ~5x/second all the way down the approach, which was the visible lag spikes.
+- Fixed lane following stopping (and driving straight ahead) when the inventory opened while riding: the
+  inventory key opens the *horse/mount* inventory screen in that case, which was missing from the passive-screen
+  list. Player inventory, horse/mount inventory and creative inventory now all keep lane following running;
+  chat already did.
+- Your instance config's `intersectionScanCells` was set to the new 2048 default along with this release.
+
 ## 0.7.1
 
 - Hotfix: the gait-animation mixin handler was not `static` while its target (`BhEquineGait.advanceFor`) is
