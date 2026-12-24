@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Hotfix: the gait-animation mixin handler was not `static` while its target (`BhEquineGait.advanceFor`) is
+  static, so Mixin failed to apply it and the game crashed on startup. The handler is now static. Sorry about
+  that - 0.7.0 should not be used.
+
 ## 0.7.0
 
 - Junction memory is now fully manageable:

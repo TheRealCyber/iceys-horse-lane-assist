@@ -38,8 +38,9 @@ public abstract class BhGaitAnimationMixin {
                             + "Lnet/minecraft/world/entity/Entity;"
                             + "Licy/betterhorses/net/client/render/BhHorseRenderState;)V"),
             require = 0)
-    private void laneAssist$matchAnimationToCappedSpeed(Entity entity, BhHorseRenderState state,
-                                                       CallbackInfo ci) {
+    // Static because advanceFor is a static method; Mixin requires matching modifiers.
+    private static void laneAssist$matchAnimationToCappedSpeed(Entity entity, BhHorseRenderState state,
+                                                              CallbackInfo ci) {
         if (state.gear > 0 || !(entity instanceof AbstractHorse horse) || !BhHorseKind.managed(horse)) {
             return;
         }
