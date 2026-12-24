@@ -34,9 +34,13 @@ Then, in a creative world:
 
 ## Where things live
 
-- `LaneAssistController` - engagement rules, per-tick loop, gear management, feedback messages.
+- `LaneAssistController` - engagement rules, per-tick loop, approach/commit/manual phases, gear management,
+  feedback messages.
 - `path/LanePath` - path chain walking, gap bridging and centre-line targeting. Pure Java; test it first if you
   change the algorithm.
+- `path/IntersectionScanner` - junction detection (bubble + arm components) and bounded longest-road search
+  (breadth-first, truncation-aware). Pure Java with synthetic-grid tests in `IntersectionScannerTest`.
+- `path/ManualPathPolicy` - pure gating rules for "Path detected" while riding manually.
 - `path/LaneFollower` - yaw maths and per-gait turn limits. Pure Java.
 - `path/PathProbe` - block tag probing under the horse.
 - `mixin/BhHorseSteeringMixin` - the single hook into Icy's Better Horses

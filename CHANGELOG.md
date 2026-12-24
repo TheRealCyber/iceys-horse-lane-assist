@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.5.0
+
+- Intersection handling reworked into a separate scanner, ending the false "Intersection detected" popups:
+  - A junction is only reported when the lane around a chain cell, after cutting a small bubble out, splits into
+    at least two outgoing arms besides the incoming road. Straight roads, wide roads (tested up to 7 wide), plain
+    bends and slab/ramp markers are never junctions; T, Y and crossroads are.
+  - Each outgoing arm is followed by a bounded breadth-first search (default 64 blocks / 4096 cells) for the
+    longest continuous road, following bends and slab/stair ramps, stopping at same-level slab markers and
+    bridging short gaps. Loops terminate and wide-road parallel columns cannot inflate an arm's length.
+  - The longest road is auto-picked only when it beats the runner-up by `intersectionDecisionMargin` (default 6
+    blocks) and no open-ended arm could still be longer. Ties, scan-limit ties and unloaded chunk edges are
+    treated as genuinely unknown and ask the rider, never guessed.
+- New approach / commit / manual flow:
+  - On a real junction the horse slows to walk and keeps following the lane toward it while rescanning (no
+    popup yet). A clear winner becomes a commit: the horse walks through the junction steering along the chosen
+    arm, restores the remembered gear once `intersectionClearBlocks` past it, and ignores that junction until
+    well clear so it cannot retrigger.
+  - If the junction is still ambiguous when reached (within 2.5 blocks), the horse halts (gear 0), shows
+    `Intersection detected - manual input required` once, and hands complete control to WASD. Look-to-decide and
+    the auto-resume timeout were removed; there are no repeated prompts.
+  - While manual, gear 0 is a Better Horses pass-through (no steering override or gear management), `S` backs up
+    instead of cancelling, free look/inventory do not cancel the wait, and `L` still disarms and restores gear.
+  - `Path detected` appears once the horse is clear of the junction, has a valid forward chain of at least
+    `manualPathMinBlocks`, and the junction is no longer ahead (so nudging back toward the junction cannot
+    resume). After WASD has been released for `manualReleaseTicks` (default 3) the junction is resolved, the
+    remembered gear is restored and lane assist re-engages without a duplicate "on the path" message; losing the
+    lane clears the flag so it can be detected again.
+- Config: removed the obsolete 0.4.0 junction keys (`continuityProbeBlocks`, `continuityTolerance`,
+  `ambiguityMargin`, `intersectionHold`, `intersectionLookaheadBlocks`, `intersectionTimeoutTicks`,
+  `intersectionAlignDegrees`); old config files still load, those keys are ignored. Added `intersectionsEnabled`,
+  `intersectionApproachBlocks` (10), `intersectionScanBlocks` (64), `intersectionScanCells` (4096),
+  `intersectionDecisionMargin` (6.0), `intersectionMinArmBlocks` (2), `intersectionClearBlocks` (5.0),
+  `manualPathMinBlocks` (4) and `manualReleaseTicks` (3).
+- Debug logging (`debugLog: true`) now records each junction scan (position, each arm's heading/length/truncated
+  flag, pick or doubt reason), `APPROACH`, `COMMIT`, `MANUAL`, path detected/lost/resume and `RUN` phases.
+- Tests expanded to 31 synthetic-grid cases covering straight/wide/bend/ramp/slab-bump non-junctions, T/Y/cross,
+  wide crossroads, longest-road selection, tie and scan-limit ties, unloaded-chunk ambiguity, loops and manual
+  path gating.
+- Docs: README and `docs/path-following.md` rewritten for the scanner and manual flow.
+
 ## 0.4.0
 
 - Fixed the ramp regression from 0.3.0: the continuity probe now follows slab/stair ramps (monotonic height change) instead of treating them as interruptions, so a straight ramp is no longer abandoned and the horse stops circling at it.

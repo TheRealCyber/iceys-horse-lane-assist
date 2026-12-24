@@ -7,9 +7,11 @@ only has to steer - the server accepts the resulting vehicle movement.
 
 | Class | Role |
 |---|---|
-| `LaneAssistController` | Per-tick state machine: arming, path probing, gear management, messages |
+| `LaneAssistController` | Per-tick state machine: arming, path probing, approach/commit/manual phases, gear management, messages |
 | `path.PathProbe` | Finds path blocks under/around the horse (block tag `#iceys-horse-lane-assist:path_blocks`) |
-| `path.LanePath` | Pure path tracing and target selection (unit tested) |
+| `path.LanePath` | Pure lane tracing and target selection (unit tested) |
+| `path.IntersectionScanner` | Pure junction detection and longest-road search (unit tested) |
+| `path.ManualPathPolicy` | Pure rules for when manual riding counts as a chosen road (unit tested) |
 | `path.LaneFollower` | Pure steering maths: target yaw, wrap-around, turn clamping (unit tested) |
 | `mixin.BhHorseSteeringMixin` | Overrides the horse's ridden rotation while lane assist is steering |
 
@@ -20,8 +22,9 @@ only has to steer - the server accepts the resulting vehicle movement.
   - you are riding a horse managed by Icy's Better Horses,
   - no screen is open, free look is not held, you are not braking,
   - and (`requireCruise` is off or) a gait gear is selected.
-- It disengages on brake, free look, dismount, horse change, or when the horse has been off the path for
-  `pathGraceTicks`.
+- While cruising or committing through a junction, it disengages on brake, free look, dismount, horse change,
+  a rider gear change, or when the horse has been off the path for `pathGraceTicks`. Manual junction mode has
+  its own rules (see [Intersections](#intersections)).
 
 The horse's rotation is only overridden while engaged. Otherwise Icy's own rotation logic (free look, rigid
 turning, etc.) runs untouched.
@@ -45,12 +48,9 @@ checked at the horse's feet and one block below.
 
 Why this shape:
 
-- **Junctions**: each branch is probed for continuity (how far it keeps going as path, up to
-  `continuityProbeBlocks`). Branches more than `continuityTolerance` blocks shorter
-  than the best one are dropped - that removes slab/plank-marked offshoots and dead ends. Among the remaining
-  roads the straightest one (dot product with the current heading) wins. Slab/stair rows are crossed by the
-  probe only while the height keeps changing in one direction (a real ramp); a bump that returns to the same
-  level is an offshoot marker and interrupts continuity.
+- **Lane following only**: the trace does not try to judge forks. It keeps to the straightest continuation so
+  it can follow the road under the horse, and junction decisions are left to `IntersectionScanner`. This keeps
+  steering predictable and means a wide road or a bend can never be misread as a fork.
 - **Corners**: when the straight neighbour disappears, the only continuation is around the bend, so the chain
   turns with the path and the direction updates with it.
 - **Gaps**: if no neighbour exists, the trace tries to jump 2..`gapBridgeBlocks + 1` blocks straight ahead, which
@@ -83,21 +83,72 @@ road, which both stabilises the loop and makes it start turning earlier. If the 
 block of the horse (very short chain), the current heading is kept instead of computing an angle from a
 near-zero vector - that used to snap the horse to yaw 0 and look like a u-turn.
 
-## Intersection hold
+## Intersections
 
-If the two best branches at a junction within `intersectionLookaheadBlocks` score within `ambiguityMargin`
-of each other, the trace marks the junction ambiguous. The controller then:
+Junction handling is separate from lane following and runs only while cruising (or walking up to a junction).
+It is evaluated roughly four times a second, up to `intersectionApproachBlocks` ahead along the chain.
 
-1. Shifts the gait down to a halt and remembers the gear.
-2. Shows `Intersection detected - look towards a road` in the action bar.
-3. Turns the horse toward the rider's camera (the rider steers the *look*, not the horse).
-4. Resumes - restoring the gear and ignoring junctions for a moment - when:
-   - the look direction and the horse both line up with a branch (within `intersectionAlignDegrees`),
-   - the rider presses forward/back (manual override), or
-   - `intersectionTimeoutTicks` elapses; the best-scoring road is taken.
+### Detecting a real junction
 
-Roads marked with slabs/planks are still selectable by hand at a hold - the continuity score only decides
-what is preferred automatically.
+For each chain cell in range, `IntersectionScanner` cuts a small bubble out of the lane around that cell
+(trying radius 1.5 first, then larger bubbles only if the road is wider) and groups the remaining lane into
+connected pieces ("arms"). The incoming arm is the one the chain came from. A junction exists only when there
+are **at least two outgoing arms**:
+
+- straight road, 3-wide or 7-wide road, plain 90° bend, Y-free ramp/slab marker: the lane outside the bubble
+  forms only the incoming and one outgoing arm, so nothing triggers;
+- T-junction, Y-fork, crossroads: two or three outgoing arms, so a junction is reported.
+
+Lateral and diagonal cells of the same wide road stay in one arm; parallel columns of a wide road do not count
+as separate roads.
+
+### Picking the longest road
+
+Each outgoing arm is followed from its first block by a bounded breadth-first search (`intersectionScanBlocks`
+default 64, `intersectionScanCells` default 4096) using the same lane rules as the follower: slab/stair ramps
+must change height monotonically, a slab row that returns to the same level is a marker and interrupts the road,
+and short gaps can be bridged. Breadth-first distance makes loops terminate and stops a wide road's parallel
+columns from inflating a score.
+
+An arm is marked **truncated** when it reaches the scan limit with road still ahead, runs out of search budget,
+or touches an unloaded chunk. The arm lengths are compared:
+
+- the longest arm wins when it beats the runner-up by at least `intersectionDecisionMargin` (default 6 blocks)
+  and both ends are known - or when the leader is open-ended but already ahead by the margin and no other
+  arm could still be longer;
+- otherwise the junction is **ambiguous**: the top two are within the margin, or an open-ended arm could still
+  overtake the leader, or several arms are open-ended (for example tied roads at the scan limit or at an
+  unloaded chunk edge). Ties are genuinely unknown, so the rider is asked instead of guessing.
+
+### Approach, commit and manual hand-over
+
+1. **Approach** - when a junction is detected as ambiguous, the horse remembers `resumeGear`, drops to walk
+   (gear 1) and keeps following the lane toward the junction while rescanning as chunks load. There is no
+   popup yet. If a clear winner emerges while walking, it becomes a commit.
+2. **Commit** - on a clear winner (directly or from approach) the horse walks through the junction steering
+   along the chosen arm's route (generated from the scanner's search). Once it is at least
+   `intersectionClearBlocks` past the junction and has spent at least 10 ticks in the commit, the junction is
+   marked resolved, the remembered gear is restored, and cruise resumes. Resolved junctions are ignored until
+   the horse is at least `intersectionClearBlocks + 3` blocks away, so they cannot retrigger.
+3. **Manual** - when an ambiguous junction is reached (within 2.5 blocks of its centre), the horse halts
+   (gear 0) and shows `Intersection detected - manual input required` once. Gear 0 is a pass-through in Better
+   Horses, so WASD is left completely to the rider: no steering override, no gear management, look/free-look and
+   an open inventory do not cancel the wait, and `S` backs the horse up instead of releasing. Pressing `L`
+   disarms lane assist, exits manual mode and restores the remembered gear.
+4. **Path detected** - while manual, the forward lane is traced each tick. It counts as a chosen road once the
+   horse is at least `intersectionClearBlocks` from the junction, the chain has at least `manualPathMinBlocks`
+   lane blocks ahead, and the junction is no longer ahead of the horse (auto-steer follows the forward chain,
+   so resuming while still facing the junction would drive straight back into it). When that first holds,
+   `Path detected` is shown once; the flag clears if the lane is lost. After all WASD keys have been up for
+   `manualReleaseTicks` (default 3) with the path still valid, the junction is marked resolved, the remembered
+   gear is restored, and lane assist re-engages without repeating the "on the path" message.
+
+Debug logging (`debugLog: true`) writes `[lane]` lines for junction scans (junction position, every arm's
+heading, length and truncation, the pick or doubt reason), `APPROACH`, `COMMIT`, `MANUAL` and `RUN` state.
+
+Older 0.4.0 keys (`continuityProbeBlocks`, `continuityTolerance`, `ambiguityMargin`, `intersectionHold`,
+`intersectionLookaheadBlocks`, `intersectionTimeoutTicks`, `intersectionAlignDegrees`) were removed; Gson
+ignores them in old config files and the defaults for the current keys apply.
 
 ## Gear management
 
@@ -114,5 +165,9 @@ the gear so it never fights you.
 - Only ridden horses of the local player are handled. AI horses, other players' horses and carts are out of scope.
 - The add-on follows path blocks; it does not pathfind around obstacles. A fence across the road stops the horse
   (and lane assist keeps pointing down the road until you release it).
+- The junction scanner reads only loaded chunks on the client. Roads that run past the scan limit or into an
+  unloaded chunk are treated as unknown rather than guessed, which is why those junctions ask for manual input.
+- Opening an inventory or using free look while waiting in manual mode does not cancel the wait; close the
+  screen and use WASD, or press `L` to disarm.
 - If Icy's Better Horses renames the internal method the mixin targets, lane assist degrades to "no steering"
   instead of crashing (`require = 0`).

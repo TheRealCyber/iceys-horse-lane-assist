@@ -93,26 +93,32 @@ public final class LaneAssistConfig {
         /** Ticks between automatic gear shifts. */
         public int cornerShiftCooldownTicks = 8;
 
-        /** How far each junction branch is probed to see if it continues as path. */
-        public int continuityProbeBlocks = 8;
+        /** Handle real intersections: slow to walk, pick the longest road, or hand over manually. */
+        public boolean intersectionsEnabled = true;
 
-        /** How many blocks short of the best branch a road may be and still be considered. */
-        public double continuityTolerance = 2.0D;
+        /** How far (in blocks) before a junction the horse slows to walk and evaluates it. */
+        public int intersectionApproachBlocks = 10;
 
-        /** Straightness difference below which two roads count as an ambiguous junction. */
-        public double ambiguityMargin = 0.15D;
+        /** How far along each outgoing arm the longest-road search looks (blocks). */
+        public int intersectionScanBlocks = 64;
 
-        /** Stop at ambiguous junctions and ask the rider for a direction. */
-        public boolean intersectionHold = true;
+        /** Maximum lane cells explored per arm while searching. */
+        public int intersectionScanCells = 4096;
 
-        /** How close (in blocks) an ambiguous junction must be to trigger the hold. */
-        public int intersectionLookaheadBlocks = 3;
+        /** The longest road must beat the runner-up by at least this many blocks to be chosen. */
+        public double intersectionDecisionMargin = 6.0D;
 
-        /** Ticks to wait at a held intersection before picking the best road. */
-        public int intersectionTimeoutTicks = 100;
+        /** Outgoing arms shorter than this many blocks are not treated as a road choice. */
+        public int intersectionMinArmBlocks = 2;
 
-        /** How closely the rider must look at a road to pick it. */
-        public double intersectionAlignDegrees = 25.0D;
+        /** Distance (in blocks) from the junction that counts as clear of it. */
+        public double intersectionClearBlocks = 5.0D;
+
+        /** Lane blocks needed ahead before manual riding counts as "Path detected". */
+        public int manualPathMinBlocks = 4;
+
+        /** Ticks without WASD before lane assist takes over again after "Path detected". */
+        public int manualReleaseTicks = 3;
 
         /** Ticks without progress before lane assist releases the horse. */
         public int stuckReleaseTicks = 40;

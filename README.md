@@ -15,8 +15,9 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 
 - **Lane keeping** - the horse steers itself along path blocks, staying centred on 1-wide paths and on the middle of wide roads.
 - **Turns with the road** - 90° corners, diagonals, slopes and small gaps (bridges, gates, material changes) are followed.
-- **Junction manners** - at a T-junction or crossroads the horse prefers the road that keeps going as continuous path, and keeps going straight when branches are equal.
-- **Intersection hold** - if two roads are genuinely too close to call, the horse stops and asks you to look toward the one you want, then takes over again.
+- **Real intersection detection** - straight roads, wide roads, plain bends and slab bumps are never mistaken for junctions; only a road that actually branches into two or more ways (T, Y, crossroads) counts.
+- **Longest-road pick** - at a junction the horse slows to walk, follows each outgoing arm as far as it can (`intersectionScanBlocks`, default 64) and automatically takes the longest continuous road when it wins clearly.
+- **Manual junction choice** - if the roads are tied, still running at the scan limit, or run into an unloaded chunk, the horse walks up to the junction, halts and shows `Intersection detected - manual input required`. Ride whichever way you want with WASD; once you are clear of the junction and heading down a road, `Path detected` appears, and lane assist takes over again (restoring your gear) a few ticks after you let go of the keys.
 - **Speed-aware steering** - the turn rate is capped per gait, so a walk can pivot tightly and a gallop takes a wide line.
 - **Automatic gear-down in bends** - sharp turns shift the gait down for you (visible in the gait HUD), and the gear comes back once the road straightens.
 - **Manual override** - brake (S) or press the toggle to release instantly.
@@ -44,7 +45,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 |---|---|
 | `L` (rebindable) | Arm / disarm lane assist |
 
-While armed, lane assist engages by itself when the horse is cruising on a path. Pressing `S` releases it while held; pressing `L` disarms it.
+While armed, lane assist engages by itself when the horse is cruising on a path. Pressing `S` releases it while held; pressing `L` disarms it. When the horse is waiting for manual input at an intersection, steering and gear are left to you: use WASD to pick a road (`S` backs up rather than cancelling), and `L` still disarms and restores your previous gear.
 
 ## Configuration
 
@@ -65,13 +66,15 @@ While armed, lane assist engages by itself when the horse is cruising on a path.
 | `cornerStraightenAngle` | `8.0` | Bend angle considered straight for restoring |
 | `cornerRestoreTicks` | `30` | Straight ticks before restoring the gear |
 | `cornerShiftCooldownTicks` | `8` | Ticks between automatic shifts |
-| `continuityProbeBlocks` | `8` | How far each junction branch is probed for continuous path |
-| `continuityTolerance` | `2.0` | How much shorter than the best road a branch may be and still be considered |
-| `ambiguityMargin` | `0.15` | Straightness gap under which a junction is ambiguous |
-| `intersectionHold` | `true` | Stop and ask the rider at ambiguous junctions |
-| `intersectionLookaheadBlocks` | `3` | How close an ambiguous junction must be to trigger the hold |
-| `intersectionTimeoutTicks` | `100` | Ticks to wait before picking the best road |
-| `intersectionAlignDegrees` | `25.0` | How closely the rider must look at a road to pick it |
+| `intersectionsEnabled` | `true` | Handle real intersections (slow to walk, pick the longest road, or hand over) |
+| `intersectionApproachBlocks` | `10` | How far before a junction the horse slows to walk and evaluates it |
+| `intersectionScanBlocks` | `64` | How far each outgoing arm is followed while looking for the longest road |
+| `intersectionScanCells` | `4096` | Maximum lane cells explored per arm |
+| `intersectionDecisionMargin` | `6.0` | Blocks the winning road must beat the runner-up by |
+| `intersectionMinArmBlocks` | `2` | Outgoing arms shorter than this are not a road choice |
+| `intersectionClearBlocks` | `5.0` | Distance from the junction that counts as clear of it |
+| `manualPathMinBlocks` | `4` | Lane blocks ahead needed to show `Path detected` in manual mode |
+| `manualReleaseTicks` | `3` | Ticks without WASD after `Path detected` before lane assist resumes |
 | `stuckReleaseTicks` | `40` | Ticks without progress before lane assist lets go |
 | `debugParticles` | `false` | Draw the traced path in the world |
 | `debugLog` | `false` | Log lane state once a second while engaged |
@@ -93,10 +96,14 @@ blocks to it, for example:
 Each tick, while you are riding a Better Horses horse:
 
 1. The blocks under the horse are probed for the path tag.
-2. A chain is walked forward from the horse along connected path blocks, preferring to go straight at junctions, bridging small gaps, and re-centring on the path's cross-section.
-3. The horse's target yaw is computed toward a lookahead point on that chain, and the yaw is turned toward it with a per-gait turn limit.
-4. The yaw override is injected into Better Horses' own ridden-rotation logic, so free look and the rest of its riding features keep working.
-5. If the bend is sharper than the configured angle, the gait is shifted down through Better Horses' gear controller and restored later.
+2. A chain is walked forward from the horse along connected path blocks, bridging small gaps, and re-centring on the path's cross-section.
+3. Real junctions ahead are detected separately: a small bubble is cut out of the lane and the remaining lane is grouped into arms - a straight road, wide road or bend leaves one outgoing arm, while a T, Y or crossroads leaves two or more. Each outgoing arm is followed by a bounded breadth-first search for the longest continuous road (following ramps, stopping at slab markers and ignoring loops/wide-road parallel columns).
+4. On a clear winner the horse drops to walk, steers through the junction along the chosen arm, records the junction as resolved so it cannot retrigger, and restores the remembered gear once clear.
+5. On a tie, scan limit or unloaded chunk the horse walks up to the junction and stops for manual WASD input; the junction is resolved once the horse is clear and heading down a road, and lane assist re-engages a few ticks after the keys are released.
+6. The horse's target yaw is computed toward a lookahead point on the chain, and the yaw is turned toward it with a per-gait turn limit. The override is injected into Better Horses' own ridden-rotation logic, so free look and the rest of its riding features keep working.
+7. If the bend is sharper than the configured angle, the gait is shifted down through Better Horses' gear controller and restored later.
+
+Older config files with the removed 0.4.0 junction keys (`continuityProbeBlocks`, `continuityTolerance`, `ambiguityMargin`, `intersectionHold`, `intersectionLookaheadBlocks`, `intersectionTimeoutTicks`, `intersectionAlignDegrees`) load fine; those keys are ignored and the new defaults apply.
 
 More detail in [docs/path-following.md](docs/path-following.md).
 

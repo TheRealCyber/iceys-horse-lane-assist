@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LanePathTest {
 
     private static final LanePath.TraceOptions OPTIONS =
-            new LanePath.TraceOptions(8, 0, 4, 1.0D, 2.0D, 8, 2.0D, 0.15D);
+            new LanePath.TraceOptions(8, 0, 4, 1.0D, 2.0D);
 
     /** Rows are z, characters are x, '#' is a path block, all at y = 0. */
     private static LanePath.PathView grid(String... rows) {
@@ -104,7 +104,7 @@ class LanePathTest {
         LanePath.PathView view = grid("##..##");
         List<LanePath.GridPos> chain = LanePath.trace(
                 view, new LanePath.GridPos(0, 0, 0), EAST,
-                new LanePath.TraceOptions(8, 2, 4, 1.0D, 2.0D, 8, 2.0D, 0.15D)).chain();
+                new LanePath.TraceOptions(8, 2, 4, 1.0D, 2.0D)).chain();
 
         assertTrue(chain.contains(new LanePath.GridPos(4, 0, 0)));
     }
@@ -180,29 +180,9 @@ class LanePathTest {
 
         List<LanePath.GridPos> chain = LanePath.trace(
                 view, new LanePath.GridPos(0, 0, 0), EAST,
-                new LanePath.TraceOptions(8, 0, 2, 1.0D, 2.0D, 8, 2.0D, 0.15D)).chain();
+                new LanePath.TraceOptions(8, 0, 2, 1.0D, 2.0D)).chain();
 
         assertEquals(3, chain.size());
-    }
-
-    @Test
-    void prefersContinuousBranchOverMarkedOne() {
-        TestView view = new TestView();
-        // Straight ahead: two path blocks, then a slab marker, then more path.
-        view.paths.add(new LanePath.GridPos(1, 0, 1));
-        view.paths.add(new LanePath.GridPos(2, 0, 1));
-        view.ramps.add(new LanePath.GridPos(3, 0, 1));
-        view.paths.add(new LanePath.GridPos(4, 0, 1));
-        // Diagonal branch: uninterrupted path.
-        for (int x = 1; x <= 6; x++) {
-            view.paths.add(new LanePath.GridPos(x, 0, 0));
-        }
-
-        List<LanePath.GridPos> chain = LanePath.trace(
-                view, new LanePath.GridPos(0, 0, 1), EAST, OPTIONS).chain();
-
-        assertTrue(chain.contains(new LanePath.GridPos(5, 0, 0)));
-        assertFalse(chain.contains(new LanePath.GridPos(3, 0, 1)));
     }
 
     @Test
@@ -224,35 +204,4 @@ class LanePathTest {
         assertTrue(chain.contains(new LanePath.GridPos(3, 1, 1)));
     }
 
-    @Test
-    void flagsAmbiguousJunction() {
-        LanePath.PathView view = grid(
-                ".....",
-                ".....",
-                "#####",
-                "..#..",
-                "..#..");
-        LanePath.TraceResult trace = LanePath.trace(
-                view, new LanePath.GridPos(2, 0, 4), NORTH, OPTIONS);
-
-        assertNotNull(trace.junction());
-        assertTrue(trace.junction().ambiguous());
-        assertTrue(trace.junction().branches().size() >= 2);
-    }
-
-    @Test
-    void wideRoadJunctionIsNotAmbiguous() {
-        LanePath.PathView view = grid(
-                "###",
-                "###",
-                "###",
-                "###",
-                "###");
-        LanePath.TraceResult trace = LanePath.trace(
-                view, new LanePath.GridPos(1, 0, 0), 0.0F, OPTIONS);
-
-        if (trace.junction() != null) {
-            assertFalse(trace.junction().ambiguous());
-        }
-    }
 }
