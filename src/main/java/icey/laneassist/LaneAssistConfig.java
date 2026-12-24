@@ -55,7 +55,25 @@ public final class LaneAssistConfig {
         }
     }
 
+    /** Deep copy through Gson so new config fields are never missed. */
+    public static Data copyOf(Data source) {
+        Data copy = GSON.fromJson(GSON.toJson(source), Data.class);
+        return copy != null ? copy : new Data();
+    }
+
+    /** Replace the live config with a copy of {@code updated} and write it to disk. */
+    public static void apply(Data updated) {
+        data = copyOf(updated);
+        save();
+    }
+
     public static final class Data {
+
+        /**
+         * Allow the top gear (gallop) while lane assist is armed. Off by
+         * default: gallop is blocked and the horse drops to canter.
+         */
+        public boolean dangerousMode = false;
 
         /** Only steer while a gait gear is selected (the cruise control is on). */
         public boolean requireCruise = true;
@@ -93,7 +111,10 @@ public final class LaneAssistConfig {
         /** Ticks between automatic gear shifts. */
         public int cornerShiftCooldownTicks = 8;
 
-        /** Handle real intersections: slow to walk, pick the longest road, or hand over manually. */
+        /**
+         * Handle real intersections: slow to walk, pick the longest road, or
+         * roll on in manual mode at walk until a road is picked up again.
+         */
         public boolean intersectionsEnabled = true;
 
         /** How far (in blocks) before a junction the horse slows to walk and evaluates it. */
@@ -114,11 +135,8 @@ public final class LaneAssistConfig {
         /** Distance (in blocks) from the junction that counts as clear of it. */
         public double intersectionClearBlocks = 5.0D;
 
-        /** Lane blocks needed ahead before manual riding counts as "Path detected". */
+        /** Lane blocks ahead needed before manual riding counts as a road again. */
         public int manualPathMinBlocks = 4;
-
-        /** Ticks without WASD before lane assist takes over again after "Path detected". */
-        public int manualReleaseTicks = 3;
 
         /** Ticks without progress before lane assist releases the horse. */
         public int stuckReleaseTicks = 40;

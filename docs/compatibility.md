@@ -13,7 +13,8 @@ If Icy's Better Horses changes the classes this add-on hooks into between branch
 
 1. In `gradle.properties`, set `minecraft_version=26.4`, `loader_version=0.20.1`, `loom_version=1.20.2`,
    `fabric_api_version=0.169.4+26.4`.
-2. Point `better_horses_version` at a Better Horses 26.4 build.
+2. Point `better_horses_version` at a Better Horses 26.4 build (and, if Mod Menu's API changes there, set
+   `modmenu_version` to the matching release).
 3. `./gradlew build`.
 
 ## Dependencies
@@ -23,7 +24,7 @@ If Icy's Better Horses changes the classes this add-on hooks into between branch
 | Fabric API | yes | matching your Minecraft version |
 | Icy's Better Horses | yes | 2.1.8+ |
 | Icy's Lib | yes (through Better Horses) | 1.2.0+ |
-| Mod Menu | no | settings entry |
+| Mod Menu | no | optional settings screen; compile-time API 21.0.3 for MC 26.3 |
 
 ## Loader support
 

@@ -17,7 +17,9 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 - **Turns with the road** - 90° corners, diagonals, slopes and small gaps (bridges, gates, material changes) are followed.
 - **Real intersection detection** - straight roads, wide roads, plain bends and slab bumps are never mistaken for junctions; only a road that actually branches into two or more ways (T, Y, crossroads) counts.
 - **Longest-road pick** - at a junction the horse slows to walk, follows each outgoing arm as far as it can (`intersectionScanBlocks`, default 64) and automatically takes the longest continuous road when it wins clearly.
-- **Manual junction choice** - if the roads are tied, still running at the scan limit, or run into an unloaded chunk, the horse walks up to the junction, halts and shows `Intersection detected - manual input required`. Ride whichever way you want with WASD; once you are clear of the junction and heading down a road, `Path detected` appears, and lane assist takes over again (restoring your gear) a few ticks after you let go of the keys.
+- **Rolling manual mode** - if the roads are tied, still running at the scan limit, or run into an unloaded chunk, the horse does **not** stop. It keeps walking at the lowest gear, shows `Manual mode - steer onto a road`, and leaves steering to you. As soon as you are clear of the junction and heading down a lane, `Path detected` appears and lane assist snaps straight back on, restoring your gear. If you never touch the controls on a straight road, it simply walks through and picks the lane up on the other side.
+- **Dangerous Mode (off by default)** - while lane assist is armed, gallop (the top gear) is not allowed. Shifting to gallop drops the horse to canter automatically and shows `Max Speed not allowed with Dangerous Mode off`. Turn Dangerous Mode on in the settings screen to allow gallop again.
+- **Settings screen** - with [Mod Menu](https://modrinth.com/mod/modmenu) installed, all options are available in a tabbed config screen (Overview, Junctions, Lane Keeping, Gears, Feedback). Done saves, Cancel/Esc reverts, and tooltips explain each setting.
 - **Speed-aware steering** - the turn rate is capped per gait, so a walk can pivot tightly and a gallop takes a wide line.
 - **Automatic gear-down in bends** - sharp turns shift the gait down for you (visible in the gait HUD), and the gear comes back once the road straightens.
 - **Manual override** - brake (S) or press the toggle to release instantly.
@@ -45,14 +47,16 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 |---|---|
 | `L` (rebindable) | Arm / disarm lane assist |
 
-While armed, lane assist engages by itself when the horse is cruising on a path. Pressing `S` releases it while held; pressing `L` disarms it. When the horse is waiting for manual input at an intersection, steering and gear are left to you: use WASD to pick a road (`S` backs up rather than cancelling), and `L` still disarms and restores your previous gear.
+While armed, lane assist engages by itself when the horse is cruising on a path. Pressing `S` releases it while held; pressing `L` disarms it. In manual mode at an intersection the horse keeps walking at walk gear while you steer onto a road (`S` brakes/backs up rather than cancelling, and `L` disarms and restores your previous gear). Choosing trot or a higher gear during manual mode also counts as taking over.
 
 ## Configuration
 
-`config/iceys-horse-lane-assist.json`:
+With Mod Menu installed, open the mod list and click the settings button next to Icey's Horse Lane Assist. Otherwise edit
+`config/iceys-horse-lane-assist.json` (or use the settings screen once to write a fresh file with every key):
 
 | Option | Default | Meaning |
 |---|---|---|
+| `dangerousMode` | `false` | Allow gallop (top gear) while lane assist is armed; off blocks it and drops to canter |
 | `requireCruise` | `true` | Only steer while a gait gear is selected |
 | `lookaheadBlocks` | `4` | How far ahead the horse aims |
 | `scanLengthBlocks` | `12` | How far the path is traced each tick |
@@ -66,18 +70,17 @@ While armed, lane assist engages by itself when the horse is cruising on a path.
 | `cornerStraightenAngle` | `8.0` | Bend angle considered straight for restoring |
 | `cornerRestoreTicks` | `30` | Straight ticks before restoring the gear |
 | `cornerShiftCooldownTicks` | `8` | Ticks between automatic shifts |
-| `intersectionsEnabled` | `true` | Handle real intersections (slow to walk, pick the longest road, or hand over) |
+| `intersectionsEnabled` | `true` | Handle real intersections (slow to walk, pick the longest road, or roll on in manual mode) |
 | `intersectionApproachBlocks` | `10` | How far before a junction the horse slows to walk and evaluates it |
 | `intersectionScanBlocks` | `64` | How far each outgoing arm is followed while looking for the longest road |
 | `intersectionScanCells` | `4096` | Maximum lane cells explored per arm |
 | `intersectionDecisionMargin` | `6.0` | Blocks the winning road must beat the runner-up by |
 | `intersectionMinArmBlocks` | `2` | Outgoing arms shorter than this are not a road choice |
 | `intersectionClearBlocks` | `5.0` | Distance from the junction that counts as clear of it |
-| `manualPathMinBlocks` | `4` | Lane blocks ahead needed to show `Path detected` in manual mode |
-| `manualReleaseTicks` | `3` | Ticks without WASD after `Path detected` before lane assist resumes |
+| `manualPathMinBlocks` | `4` | Lane blocks ahead needed before manual riding counts as a road and lane assist snaps back on |
 | `stuckReleaseTicks` | `40` | Ticks without progress before lane assist lets go |
 | `debugParticles` | `false` | Draw the traced path in the world |
-| `debugLog` | `false` | Log lane state once a second while engaged |
+| `debugLog` | `false` | Log `[lane]` state, scan and junction lines (turn on when reporting an issue) |
 | `showMessages` | `true` | Show action bar feedback |
 
 What counts as a path is data-driven through the block tag
@@ -99,11 +102,12 @@ Each tick, while you are riding a Better Horses horse:
 2. A chain is walked forward from the horse along connected path blocks, bridging small gaps, and re-centring on the path's cross-section.
 3. Real junctions ahead are detected separately: a small bubble is cut out of the lane and the remaining lane is grouped into arms - a straight road, wide road or bend leaves one outgoing arm, while a T, Y or crossroads leaves two or more. Each outgoing arm is followed by a bounded breadth-first search for the longest continuous road (following ramps, stopping at slab markers and ignoring loops/wide-road parallel columns).
 4. On a clear winner the horse drops to walk, steers through the junction along the chosen arm, records the junction as resolved so it cannot retrigger, and restores the remembered gear once clear.
-5. On a tie, scan limit or unloaded chunk the horse walks up to the junction and stops for manual WASD input; the junction is resolved once the horse is clear and heading down a road, and lane assist re-engages a few ticks after the keys are released.
+5. On a tie, scan limit or unloaded chunk the horse walks up to the junction, shows `Manual mode - steer onto a road` and keeps walking at walk gear with steering left to the rider. As soon as it is clear of the junction, has a lane ahead and is not heading back at the junction, `Path detected` appears and lane assist snaps back on, restoring the remembered gear. Resolved junctions stay suppressed until well clear.
 6. The horse's target yaw is computed toward a lookahead point on the chain, and the yaw is turned toward it with a per-gait turn limit. The override is injected into Better Horses' own ridden-rotation logic, so free look and the rest of its riding features keep working.
 7. If the bend is sharper than the configured angle, the gait is shifted down through Better Horses' gear controller and restored later.
+8. With Dangerous Mode off (the default), shifting to gallop while lane assist is armed is immediately undone to canter with `Max Speed not allowed with Dangerous Mode off`.
 
-Older config files with the removed 0.4.0 junction keys (`continuityProbeBlocks`, `continuityTolerance`, `ambiguityMargin`, `intersectionHold`, `intersectionLookaheadBlocks`, `intersectionTimeoutTicks`, `intersectionAlignDegrees`) load fine; those keys are ignored and the new defaults apply.
+Older config files load fine: missing keys use defaults and removed keys (the 0.4.0 junction keys `continuityProbeBlocks`, `continuityTolerance`, `ambiguityMargin`, `intersectionHold`, `intersectionLookaheadBlocks`, `intersectionTimeoutTicks`, `intersectionAlignDegrees`, and 0.5.0's `manualReleaseTicks`) are ignored.
 
 More detail in [docs/path-following.md](docs/path-following.md).
 
@@ -114,7 +118,7 @@ More detail in [docs/path-following.md](docs/path-following.md).
 ```
 
 The jar lands in `build/libs/`. See [docs/development.md](docs/development.md) for the dev environment setup.
-Tests for the path and steering maths:
+Tests for the path, junction, manual-mode and gear logic:
 
 ```bash
 ./gradlew test

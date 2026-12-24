@@ -7,13 +7,15 @@ only has to steer - the server accepts the resulting vehicle movement.
 
 | Class | Role |
 |---|---|
-| `LaneAssistController` | Per-tick state machine: arming, path probing, approach/commit/manual phases, gear management, messages |
+| `LaneAssistController` | Per-tick state machine: arming, path probing, approach/commit/manual phases, gear management, Dangerous Mode cap, messages |
+| `GaitPolicy` | Pure gear rules for Dangerous Mode (unit tested) |
 | `path.PathProbe` | Finds path blocks under/around the horse (block tag `#iceys-horse-lane-assist:path_blocks`) |
 | `path.LanePath` | Pure lane tracing and target selection (unit tested) |
 | `path.IntersectionScanner` | Pure junction detection and longest-road search (unit tested) |
 | `path.ManualPathPolicy` | Pure rules for when manual riding counts as a chosen road (unit tested) |
 | `path.LaneFollower` | Pure steering maths: target yaw, wrap-around, turn clamping (unit tested) |
 | `mixin.BhHorseSteeringMixin` | Overrides the horse's ridden rotation while lane assist is steering |
+| `ModMenuIntegration` / `IceysHorseLaneAssistConfigScreen` | Optional Mod Menu entrypoint and the vanilla-widget settings screen |
 
 ## Engagement
 
@@ -25,6 +27,9 @@ only has to steer - the server accepts the resulting vehicle movement.
 - While cruising or committing through a junction, it disengages on brake, free look, dismount, horse change,
   a rider gear change, or when the horse has been off the path for `pathGraceTicks`. Manual junction mode has
   its own rules (see [Intersections](#intersections)).
+- While armed, the top gear (gallop) is checked every tick. With `dangerousMode` off (the default), a gait at
+  or above `BhGears.TOP_GEAR` is shifted down to canter and
+  `Max Speed not allowed with Dangerous Mode off` is shown. With Dangerous Mode on, gallop is left alone.
 
 The horse's rotation is only overridden while engaged. Otherwise Icy's own rotation logic (free look, rigid
 turning, etc.) runs untouched.
@@ -130,25 +135,37 @@ or touches an unloaded chunk. The arm lengths are compared:
    `intersectionClearBlocks` past the junction and has spent at least 10 ticks in the commit, the junction is
    marked resolved, the remembered gear is restored, and cruise resumes. Resolved junctions are ignored until
    the horse is at least `intersectionClearBlocks + 3` blocks away, so they cannot retrigger.
-3. **Manual** - when an ambiguous junction is reached (within 2.5 blocks of its centre), the horse halts
-   (gear 0) and shows `Intersection detected - manual input required` once. Gear 0 is a pass-through in Better
-   Horses, so WASD is left completely to the rider: no steering override, no gear management, look/free-look and
-   an open inventory do not cancel the wait, and `S` backs the horse up instead of releasing. Pressing `L`
-   disarms lane assist, exits manual mode and restores the remembered gear.
-4. **Path detected** - while manual, the forward lane is traced each tick. It counts as a chosen road once the
-   horse is at least `intersectionClearBlocks` from the junction, the chain has at least `manualPathMinBlocks`
-   lane blocks ahead, and the junction is no longer ahead of the horse (auto-steer follows the forward chain,
-   so resuming while still facing the junction would drive straight back into it). When that first holds,
-   `Path detected` is shown once; the flag clears if the lane is lost. After all WASD keys have been up for
-   `manualReleaseTicks` (default 3) with the path still valid, the junction is marked resolved, the remembered
-   gear is restored, and lane assist re-engages without repeating the "on the path" message.
+3. **Manual (rolling)** - when an ambiguous junction is reached (within 2.5 blocks of its centre), the horse
+   does not stop: it stays in walk gear (gear 1), shows `Manual mode - steer onto a road` once, and steering is
+   left completely to the rider (no steering override, no gear management). An open inventory or free look does
+   not cancel manual mode. Gear 0 is Better Horses' pass-through (holding `W` or `S`, shifting down, or closing
+   a screen); manual mode treats it as part of manual control, so braking/backing up does not cancel anything.
+   Selecting trot or a higher gear, or pressing `L` (which also restores the remembered gear), hands control
+   back to the rider and exits manual mode. If the rider does nothing the horse simply keeps walking straight
+   through the junction.
+4. **Path detected / snap-back** - while manual, the forward lane is traced each tick. As soon as the horse is
+   at least `intersectionClearBlocks` from the junction, the chain has at least `manualPathMinBlocks` lane
+   blocks ahead, and the junction is no longer ahead of the horse (auto-steer follows the forward chain, so
+   resuming while still facing the junction would drive straight back into it), `Path detected` is shown, the
+   junction is marked resolved, the remembered gear is restored and lane assist snaps back into control. There
+   is no WASD-release settle delay and no repeated prompt; resolved junctions stay suppressed until the horse
+   is at least `intersectionClearBlocks + 3` blocks away.
 
 Debug logging (`debugLog: true`) writes `[lane]` lines for junction scans (junction position, every arm's
 heading, length and truncation, the pick or doubt reason), `APPROACH`, `COMMIT`, `MANUAL` and `RUN` state.
 
 Older 0.4.0 keys (`continuityProbeBlocks`, `continuityTolerance`, `ambiguityMargin`, `intersectionHold`,
-`intersectionLookaheadBlocks`, `intersectionTimeoutTicks`, `intersectionAlignDegrees`) were removed; Gson
-ignores them in old config files and the defaults for the current keys apply.
+`intersectionLookaheadBlocks`, `intersectionTimeoutTicks`, `intersectionAlignDegrees`) and 0.5.0's
+`manualReleaseTicks` were removed; Gson ignores them in old config files and the defaults for the current
+keys apply.
+
+## Dangerous Mode
+
+Better Horses' top gear is gallop. With `dangerousMode` off (default), lane assist acts as a speed cap while
+armed: any tick that sees the gait at or above `TOP_GEAR` shifts it down through Better Horses'
+`HorseGearController` to canter and shows `Max Speed not allowed with Dangerous Mode off`. The check runs before
+manual mode and cruising, so it applies whenever lane assist is armed. Turning Dangerous Mode on in the settings
+screen (or setting `dangerousMode: true`) allows gallop again. `GaitPolicy` holds the pure rules.
 
 ## Gear management
 
@@ -166,8 +183,11 @@ the gear so it never fights you.
 - The add-on follows path blocks; it does not pathfind around obstacles. A fence across the road stops the horse
   (and lane assist keeps pointing down the road until you release it).
 - The junction scanner reads only loaded chunks on the client. Roads that run past the scan limit or into an
-  unloaded chunk are treated as unknown rather than guessed, which is why those junctions ask for manual input.
-- Opening an inventory or using free look while waiting in manual mode does not cancel the wait; close the
-  screen and use WASD, or press `L` to disarm.
+  unloaded chunk are treated as unknown rather than guessed, which is why those junctions hand over to rolling
+  manual mode instead of guessing.
+- In manual mode the horse keeps walking at walk gear; it does not stop on its own. Open an inventory or use
+  free look to pause the game-side steering, select another gait gear to take over, or press `L` to disarm.
+- The settings screen only appears when Mod Menu is installed. Without it, edit the JSON config file; it is
+  re-read on startup (the settings screen is the quickest way to write a fresh file with every key).
 - If Icy's Better Horses renames the internal method the mixin targets, lane assist degrades to "no steering"
   instead of crashing (`require = 0`).

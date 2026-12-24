@@ -1,5 +1,6 @@
 package icey.laneassist;
 
+import icy.betterhorses.net.BhGears;
 import icy.betterhorses.net.BhHorseKind;
 import icy.betterhorses.net.IHorseData;
 import icy.betterhorses.net.client.HorseGearController;
@@ -25,8 +26,12 @@ import java.util.List;
  *
  * <p>Cruise follows the lane. Real junctions are handed to
  * {@link IntersectionScanner}: the horse slows to walk, commits to the longest
- * road when there is a clear winner, or halts and hands over to manual WASD
- * riding until a new road is detected.</p>
+ * road when there is a clear winner, or - when the roads stay tied - keeps
+ * walking in manual mode so the rider can steer onto a road; lane assist snaps
+ * back on as soon as it picks the lane up again.</p>
+ *
+ * <p>With Dangerous Mode off, lane assist never allows the top gear (gallop):
+ * it drops the horse to canter and shows a short message instead.</p>
  */
 public final class LaneAssistController {
 
@@ -34,7 +39,7 @@ public final class LaneAssistController {
 
     private static final int NO_HORSE = Integer.MIN_VALUE;
     private static final int WALK_GEAR = 1;
-    /** How close (blocks) the horse walks to a doubtfully-tied junction before halting. */
+    /** How close (blocks) the horse walks to a doubtful junction before handing steering over. */
     private static final double STOP_DISTANCE = 2.5D;
 
     private enum Phase { NONE, APPROACH, COMMITTED, MANUAL }
@@ -65,8 +70,6 @@ public final class LaneAssistController {
     private double resolvedX;
     private double resolvedZ;
     private boolean hasResolved;
-    private boolean manualPathFound;
-    private int manualSettleTicks;
     private boolean suppressLockedMessage;
 
     // Stuck detection.
@@ -124,8 +127,24 @@ public final class LaneAssistController {
                 log("ARM horse={}", horseId);
             }
         }
+
+        // Dangerous Mode off: gallop (top gear) is never allowed while lane
+        // assist is armed. Drop one gear and tell the rider once per attempt.
+        if (GaitPolicy.mustDropFromTopGear(armed, cfg.dangerousMode, data.bh_getGaitGear(),
+                BhGears.TOP_GEAR)) {
+            int before = data.bh_getGaitGear();
+            int guard = 0;
+            while (data.bh_getGaitGear() > GaitPolicy.maxAllowedGear(cfg.dangerousMode, BhGears.TOP_GEAR)
+                    && guard++ < 8) {
+                HorseGearController.INSTANCE.shift(horse, -1);
+            }
+            log("MAX_SPEED blocked with Dangerous Mode off fromGear={} toGear={}", before,
+                    data.bh_getGaitGear());
+            message(mc, "message.iceys-horse-lane-assist.max_speed_blocked");
+        }
+
         if (phase == Phase.MANUAL) {
-            tickManual(mc, player, horse, data, cfg, level);
+            tickManual(mc, horse, data, cfg, level);
             return;
         }
 
@@ -199,10 +218,6 @@ public final class LaneAssistController {
                 if (scan != null && !oldJunction) {
                     logScan(scan, horse);
                     if (scan.ambiguous()) {
-                        if (Math.min(Math.max(0, data.bh_getGaitGear()), WALK_GEAR) == 0) {
-                            enterManual(mc, horse, data, scan);
-                            return;
-                        }
                         startApproach(horse, data, scan);
                     } else {
                         beginCommit(horse, data, scan);
@@ -301,11 +316,13 @@ public final class LaneAssistController {
         if (phase == Phase.NONE || resumeGear < 0) {
             resumeGear = data.bh_getGaitGear();
         }
-        shiftTo(horse, data, 0);
+        // Keep rolling at the lowest moving gear: the rider steers, lane assist
+        // lets go of the reins, and takes them back as soon as a lane is caught.
+        if (data.bh_getGaitGear() != WALK_GEAR) {
+            shiftTo(horse, data, WALK_GEAR);
+        }
         phase = Phase.MANUAL;
         manualJunction = scan.junction();
-        manualPathFound = false;
-        manualSettleTicks = 0;
         activeScan = null;
         approachScan = null;
         approachJunction = null;
@@ -317,9 +334,10 @@ public final class LaneAssistController {
         straightTicks = 0;
         stillTicks = 0;
         expectedGait = -1;
-        message(mc, "message.iceys-horse-lane-assist.intersection");
-        log("MANUAL begin at={} fromGear={} horse=({}, {}) dist={} reason={} arms={}",
-                shortPos(scan.junction().at()), resumeGear, fmt(horse.getX()), fmt(horse.getZ()),
+        message(mc, "message.iceys-horse-lane-assist.manual_mode");
+        log("MANUAL begin at={} fromGear={} manualGear={} horse=({}, {}) dist={} reason={} arms={}",
+                shortPos(scan.junction().at()), resumeGear, data.bh_getGaitGear(),
+                fmt(horse.getX()), fmt(horse.getZ()),
                 fmt(horizontalDistance(horse.getX(), horse.getZ(),
                         scan.junction().at().centerX(), scan.junction().at().centerZ())),
                 scan.reason(), armSummary(scan.arms()));
@@ -328,14 +346,15 @@ public final class LaneAssistController {
     /**
      * A junction is real but the longest road is not clear yet. Remember the
      * rider's gear, drop to walk and keep following the lane toward the
-     * junction while rescanning; only halt for the rider once it is close.
+     * junction while rescanning; once it is close, steering is handed to the
+     * rider at walk.
      */
     private void startApproach(AbstractHorse horse, IHorseData data, IntersectionScanner.Scan scan) {
         if (cornerShiftDown > 0) {
             restoreCornerGears(horse);
         }
         resumeGear = data.bh_getGaitGear();
-        approachGear = Math.min(Math.max(0, resumeGear), WALK_GEAR);
+        approachGear = WALK_GEAR;
         shiftTo(horse, data, approachGear);
         phase = Phase.APPROACH;
         approachScan = scan;
@@ -354,7 +373,7 @@ public final class LaneAssistController {
             restoreCornerGears(horse);
         }
         resumeGear = data.bh_getGaitGear();
-        approachGear = Math.min(Math.max(0, resumeGear), WALK_GEAR);
+        approachGear = WALK_GEAR;
         shiftTo(horse, data, approachGear);
         phase = Phase.COMMITTED;
         activeScan = scan;
@@ -409,28 +428,30 @@ public final class LaneAssistController {
         }
     }
 
-    private void tickManual(Minecraft mc, LocalPlayer player, AbstractHorse horse, IHorseData data,
+    /**
+     * Rolling manual mode: the horse keeps walking at gear 1 with steering left
+     * to the rider. No prompt loop and no halting - as soon as the rider is
+     * clear of the junction and heading down a lane, lane assist snaps back on
+     * and restores the remembered gear.
+     */
+    private void tickManual(Minecraft mc, AbstractHorse horse, IHorseData data,
                             LaneAssistConfig.Data cfg, Level level) {
         if (manualJunction == null) {
             phase = Phase.NONE;
             return;
         }
         if (mc.gui.screen() != null) {
-            manualSettleTicks = 0;
             return;
         }
-        if (data.bh_getGaitGear() != 0) {
-            log("MANUAL end reason=rider gear gait={}", data.bh_getGaitGear());
+        int gait = data.bh_getGaitGear();
+        if (gait > WALK_GEAR) {
+            // Gear 0 is Better Horses' pass-through (holding W/S, shifting down,
+            // or closing a screen) and stays part of manual control. Picking a
+            // real gait above walk is the rider taking over: leave it to them.
+            log("MANUAL end reason=rider gear gait={}", gait);
             markResolved(manualJunction.at());
             disengage(horse, data, "rider gear in manual", false);
             return;
-        }
-
-        boolean wasd = anyWasd(mc);
-        if (wasd) {
-            manualSettleTicks = 0;
-        } else {
-            manualSettleTicks = Math.min(1000, manualSettleTicks + 1);
         }
 
         LanePath.GridPos at = manualJunction.at();
@@ -452,27 +473,15 @@ public final class LaneAssistController {
             }
         }
 
-        if (detected && !manualPathFound) {
-            manualPathFound = true;
-            message(mc, "message.iceys-horse-lane-assist.path_detected");
-            log("MANUAL path detected at={} junction={} dist={} chain={} wasd={}",
-                    shortPos(horse.blockPosition()), shortPos(at), fmt(distance), chainCells, wasd);
-        } else if (!detected && manualPathFound) {
-            manualPathFound = false;
-            log("MANUAL path lost at={} junction={} dist={} chain={} wasd={}",
-                    shortPos(horse.blockPosition()), shortPos(at), fmt(distance), chainCells, wasd);
-        }
-
-        if (manualPathFound && !wasd && manualSettleTicks >= cfg.manualReleaseTicks) {
+        if (detected) {
             int gear = Math.max(0, resumeGear);
-            log("MANUAL resume at={} junction={} dist={} gear={}",
-                    shortPos(horse.blockPosition()), shortPos(at), fmt(distance), gear);
+            log("MANUAL resume at={} junction={} dist={} chain={} gear={}",
+                    shortPos(horse.blockPosition()), shortPos(at), fmt(distance), chainCells, gear);
+            message(mc, "message.iceys-horse-lane-assist.path_detected");
             markResolved(at);
             shiftTo(horse, data, gear);
             phase = Phase.NONE;
             manualJunction = null;
-            manualPathFound = false;
-            manualSettleTicks = 0;
             resumeGear = -1;
             suppressLockedMessage = true;
             engaged = false;
@@ -578,8 +587,6 @@ public final class LaneAssistController {
         }
         phase = Phase.NONE;
         manualJunction = null;
-        manualPathFound = false;
-        manualSettleTicks = 0;
         suppressLockedMessage = false;
         engaged = false;
         hasSteerYaw = false;
@@ -613,8 +620,6 @@ public final class LaneAssistController {
         hasResolved = false;
         resolvedX = 0.0D;
         resolvedZ = 0.0D;
-        manualPathFound = false;
-        manualSettleTicks = 0;
         suppressLockedMessage = false;
         stillTicks = 0;
     }
@@ -715,11 +720,6 @@ public final class LaneAssistController {
                 Math.max(0.0D, cfg.intersectionDecisionMargin),
                 cfg.gapBridgeBlocks, cfg.rampBudgetBlocks, cfg.maxStepUp, cfg.maxStepDown,
                 Math.max(1, cfg.intersectionMinArmBlocks));
-    }
-
-    private static boolean anyWasd(Minecraft mc) {
-        return mc.options.keyUp.isDown() || mc.options.keyDown.isDown()
-                || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown();
     }
 
     private static double horizontalDistance(double x1, double z1, double x2, double z2) {

@@ -19,6 +19,9 @@
   (`maven.modrinth:icys-better-horses:<version id>`); the version id lives in `better_horses_version`.
 - **Icy's Lib** is not on a public Maven. For `runClient`, drop `icys_lib-...jar` (and the Better Horses jar if
   Loom does not add it) into `run/mods` after the first launch creates the folder.
+- **Mod Menu** (`com.terraformersmc:modmenu`, version in `modmenu_version`) is a TerraformersMC Maven
+  `compileOnly` dependency for the optional settings screen. It is not bundled or required at runtime; without
+  it the `modmenu` entrypoint is simply never loaded. The screen itself uses only vanilla widgets.
 
 ## Running in-game
 
@@ -41,11 +44,14 @@ Then, in a creative world:
 - `path/IntersectionScanner` - junction detection (bubble + arm components) and bounded longest-road search
   (breadth-first, truncation-aware). Pure Java with synthetic-grid tests in `IntersectionScannerTest`.
 - `path/ManualPathPolicy` - pure gating rules for "Path detected" while riding manually.
+- `GaitPolicy` - pure Dangerous Mode gear rules (top gear capped unless Dangerous Mode is on).
 - `path/LaneFollower` - yaw maths and per-gait turn limits. Pure Java.
 - `path/PathProbe` - block tag probing under the horse.
 - `mixin/BhHorseSteeringMixin` - the single hook into Icy's Better Horses
   (`BhHorseSteering.riddenRotation`, HEAD, cancellable).
-- `LaneAssistConfig` - JSON config in the Fabric config dir.
+- `LaneAssistConfig` - JSON config in the Fabric config dir (`copyOf`/`apply` used by the settings screen).
+- `ModMenuIntegration` - Mod Menu entrypoint; only loaded when Mod Menu is installed.
+- `IceysHorseLaneAssistConfigScreen` - tabbed vanilla-widget settings screen (draft copy, Done/Cancel/Reset).
 
 ## Conventions
 

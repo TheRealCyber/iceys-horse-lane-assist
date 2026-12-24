@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.0
+
+- Rolling manual mode at junctions (replaces the 0.5.0 halt):
+  - When a junction is still ambiguous at the hand-over point, the horse no longer stops at gear 0. It stays
+    in walk gear (gear 1), shows `Manual mode - steer onto a road` once, and leaves steering to the rider.
+    If the rider does nothing on a straight road the horse simply keeps walking through the junction.
+  - Lane assist snaps straight back on as soon as the junction is clear and a forward lane is caught (no
+    WASD-release settle wait, no repeated prompts). `Path detected` is shown and the remembered gear is
+    restored; the junction is marked resolved so it cannot retrigger until well clear.
+  - Gear 0 (Better Horses pass-through: holding `W` or `S`, shifting down, or closing a screen) no longer counts
+    as a gear change in manual mode, so braking/backing up still works without cancelling it. Selecting trot or
+    a higher gear hands control to the rider and ends manual mode; `L` still disarms and restores the
+    remembered gear.
+  - Removed the `manualReleaseTicks` config option (old config files still load; the key is ignored).
+- Dangerous Mode (new `dangerousMode` option, off by default):
+  - While lane assist is armed, the top gear (gallop) is not allowed with Dangerous Mode off. Shifting up to
+    gallop immediately drops the horse one gear to canter and shows
+    `Max Speed not allowed with Dangerous Mode off`.
+  - Turn Dangerous Mode on to allow gallop while lane assist is armed.
+- Mod Menu settings screen (`ModMenuIntegration` + `IceysHorseLaneAssistConfigScreen`):
+  - Optional [Mod Menu](https://modrinth.com/mod/modmenu) integration; Mod Menu is compile-only and not
+    bundled, and the screen uses vanilla widgets only (no Cloth Config).
+  - Tabbed categories: Overview (Dangerous Mode, intersections, cruise requirement), Junctions, Lane Keeping,
+    Gears and Feedback & Debug, with sliders/toggles for every option and tooltips explaining each setting.
+  - Edits are made on a draft copy: Done applies and saves, Cancel/Esc reverts, Reset Defaults restores all
+    defaults. Changes take effect on the next client tick.
+- Tests: added `GaitPolicyTest` for Dangerous Mode gear rules; manual policy and junction tests remain (33 in
+  total).
+- Docs: updated README, `docs/path-following.md`, `docs/development.md` and `docs/compatibility.md`.
+
 ## 0.5.0
 
 - Intersection handling reworked into a separate scanner, ending the false "Intersection detected" popups:
