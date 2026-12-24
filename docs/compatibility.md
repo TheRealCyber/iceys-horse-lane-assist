@@ -9,6 +9,9 @@
 | **26.4.1** | Supported | Patch release of 26.4 - the version range accepts it |
 
 The mod jar is compiled once against 26.3. Fabric's version range (`>=26.3 <26.5`) lets it load on 26.4/26.4.1.
+Mixin surfaces used: `BhHorseSteering.riddenRotation` (Better Horses, steering), `AbstractHorse.getRiddenSpeed`
+(vanilla, manual speed cap) and Better Horses' `BhGears.riddenSpeed`, `IHorseData`, `BhHorseKind` and
+`HorseGearController` at runtime. Both mixins use `require = 0`.
 If Icy's Better Horses changes the classes this add-on hooks into between branches, a 26.4 build may be needed:
 
 1. In `gradle.properties`, set `minecraft_version=26.4`, `loader_version=0.20.1`, `loom_version=1.20.2`,
@@ -29,4 +32,5 @@ If Icy's Better Horses changes the classes this add-on hooks into between branch
 ## Loader support
 
 Fabric only. The add-on is client-side (`"environment": "client"`), which means it works in singleplayer and
-on multiplayer servers - the server does not need it installed.
+on multiplayer servers - the server does not need it installed. The HUD badge, settings screen, junction memory
+and manual speed cap are all client-side as well.

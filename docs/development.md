@@ -37,25 +37,36 @@ Then, in a creative world:
 
 ## Where things live
 
-- `LaneAssistController` - engagement rules, per-tick loop, approach/commit/manual phases, gear management,
-  feedback messages.
+- `LaneAssistController` - engagement rules, per-tick loop, approach/commit/manual phases, W/A/S/D yield,
+  junction memory (`J`), gear management, Dangerous Mode cap, feedback messages, last-scan capture.
 - `path/LanePath` - path chain walking, gap bridging and centre-line targeting. Pure Java; test it first if you
   change the algorithm.
-- `path/IntersectionScanner` - junction detection (bubble + arm components) and bounded longest-road search
-  (breadth-first, truncation-aware). Pure Java with synthetic-grid tests in `IntersectionScannerTest`.
+- `path/IntersectionScanner` - junction detection (bubble + arm components), obstacle-split arm merging,
+  bounded longest-road search (breadth-first, truncation-aware) and `preferStraight` for remembered junctions.
+  Pure Java with synthetic-grid tests in `IntersectionScannerTest`.
 - `path/ManualPathPolicy` - pure gating rules for "Path detected" while riding manually.
-- `GaitPolicy` - pure Dangerous Mode gear rules (top gear capped unless Dangerous Mode is on).
+- `GaitPolicy` - pure Dangerous Mode gear rules, manual speed-cap gear selection and gait names.
 - `path/LaneFollower` - yaw maths and per-gait turn limits. Pure Java.
 - `path/PathProbe` - block tag probing under the horse.
-- `mixin/BhHorseSteeringMixin` - the single hook into Icy's Better Horses
-  (`BhHorseSteering.riddenRotation`, HEAD, cancellable).
-- `LaneAssistConfig` - JSON config in the Fabric config dir (`copyOf`/`apply` used by the settings screen).
+- `mixin/BhHorseSteeringMixin` - the steering hook into Icy's Better Horses
+  (`BhHorseSteering.riddenRotation`, HEAD, cancellable, `require = 0`).
+- `mixin/AbstractHorseSpeedMixin` - caps `AbstractHorse.getRiddenSpeed` to the last selected gait gear while
+  manually riding with W/A/S/D (`RETURN`, `require = 0`; composes with Better Horses' own return hook).
+- `IceysHorseLaneAssistClient` - key mappings (`L` toggle, `J` remember junction), HUD registration and client
+  tick hook.
+- `LaneAssistHud` - Fabric API HUD element after the hotbar (state badge).
+- `LaneAssistConfig` - JSON config in the Fabric config dir (`copyOf`/`apply` used by the settings screen,
+  plus `straightJunctions` / `rememberStraight` / `isRememberedStraight`).
 - `ModMenuIntegration` - Mod Menu entrypoint; only loaded when Mod Menu is installed.
-- `IceysHorseLaneAssistConfigScreen` - tabbed vanilla-widget settings screen (draft copy, Done/Cancel/Reset).
+- `IceysHorseLaneAssistConfigScreen` - tabbed vanilla-widget settings screen (draft copy, always-visible titles,
+  search filter, Reset Tab / Reset All, Copy last scan, Clear saved junctions, Done/Cancel).
 
 ## Conventions
 
 - Every class/method that touches Better Horses is prefixed or named after the feature (`laneAssist$...` for
   mixin handlers).
 - Keep the pure logic free of Minecraft types so it stays unit-testable.
-- The mixin uses `require = 0` so a Better Horses update cannot crash the game - just disable steering.
+- Both mixin handlers use `require = 0` so a Better Horses or vanilla update cannot crash the game - steering or
+  the manual speed cap simply degrades.
+- Unit tests cover the pure policy/scanner logic (`GaitPolicyTest`, `IntersectionScannerTest`, `LaneFollowerTest`,
+  `LanePathTest`). Run `./gradlew test` before building a release jar.

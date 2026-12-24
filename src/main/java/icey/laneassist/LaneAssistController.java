@@ -41,6 +41,8 @@ public final class LaneAssistController {
     private static final int WALK_GEAR = 1;
     /** How close (blocks) the horse walks to a doubtful junction before handing steering over. */
     private static final double STOP_DISTANCE = 2.5D;
+    /** How far from a scanned junction the remember-junction key still applies. */
+    private static final double JUNCTION_REMEMBER_RANGE = 32.0D;
 
     private enum Phase { NONE, APPROACH, COMMITTED, MANUAL }
 
@@ -72,6 +74,11 @@ public final class LaneAssistController {
     private boolean hasResolved;
     private boolean suppressLockedMessage;
 
+    // Rider manual control and diagnostics.
+    private boolean riderControl;
+    private IntersectionScanner.Scan lastSeenScan;
+    private String lastScanLine;
+
     // Stuck detection.
     private double lastMoveX;
     private double lastMoveZ;
@@ -87,10 +94,32 @@ public final class LaneAssistController {
         return steerYaw;
     }
 
+    public boolean isArmed() {
+        return armed;
+    }
+
+    public boolean isManualMode() {
+        return phase == Phase.MANUAL;
+    }
+
+    /** True while steering was handed back to the rider by pressing W/A/S/D. */
+    public boolean isRiderControl() {
+        return riderControl;
+    }
+
+    /** Last junction scan line, even when debug logging is off (for the settings screen). */
+    public @Nullable String lastScanLine() {
+        return lastScanLine;
+    }
+
     public void tick(Minecraft mc) {
         boolean toggled = false;
         while (IceysHorseLaneAssistClient.LANE_KEY.consumeClick()) {
             toggled = true;
+        }
+        boolean rememberPressed = false;
+        while (IceysHorseLaneAssistClient.MEMORY_KEY.consumeClick()) {
+            rememberPressed = true;
         }
 
         LocalPlayer player = mc.player;
@@ -128,6 +157,10 @@ public final class LaneAssistController {
             }
         }
 
+        if (rememberPressed && mc.gui.screen() == null) {
+            rememberJunction(mc, horse, cfg, level);
+        }
+
         // Dangerous Mode off: gallop (top gear) is never allowed while lane
         // assist is armed. Drop one gear and tell the rider once per attempt.
         if (GaitPolicy.mustDropFromTopGear(armed, cfg.dangerousMode, data.bh_getGaitGear(),
@@ -148,9 +181,29 @@ public final class LaneAssistController {
             return;
         }
 
-        boolean braking = player.zza < 0.0F;
-        if (mc.gui.screen() != null || data.bh_isFreeLook() || braking) {
-            disengage(horse, data, braking ? "brake" : "screen/free-look", true);
+        // Pressing any movement key hands control back to the rider immediately.
+        // Releasing the keys lets armed lane assist pick the path up again.
+        boolean manuallyRiding = manualInputDown(mc);
+        if (mc.gui.screen() != null || data.bh_isFreeLook() || manuallyRiding) {
+            if (manuallyRiding) {
+                boolean wasActive = engaged || phase != Phase.NONE;
+                boolean wasRiderControl = riderControl;
+                boolean announce = wasActive && !wasRiderControl;
+                if (phase == Phase.COMMITTED && activeScan != null) {
+                    markResolved(activeScan.junction().at());
+                } else if (phase == Phase.APPROACH && approachJunction != null) {
+                    markResolved(approachJunction);
+                }
+                disengage(horse, data, "manual input", true);
+                if (wasActive || wasRiderControl) {
+                    riderControl = true;
+                }
+                if (announce) {
+                    message(mc, "message.iceys-horse-lane-assist.manual_control");
+                }
+            } else {
+                disengage(horse, data, "screen/free-look", true);
+            }
             return;
         }
 
@@ -212,10 +265,14 @@ public final class LaneAssistController {
                 IntersectionScanner.Options options = scannerOptions(cfg);
                 IntersectionScanner.Scan scan = IntersectionScanner.scan(view, chain, horse.getYRot(),
                         cfg.intersectionApproachBlocks, options);
+                if (scan != null) {
+                    lastSeenScan = scan;
+                }
                 boolean oldJunction = scan != null && hasResolved
                         && horizontalDistance(scan.junction().at().centerX(), scan.junction().at().centerZ(),
                         resolvedX, resolvedZ) < resolveRadius;
                 if (scan != null && !oldJunction) {
+                    scan = applyJunctionMemory(level, scan, chain, horse.getYRot());
                     logScan(scan, horse);
                     if (scan.ambiguous()) {
                         startApproach(horse, data, scan);
@@ -242,6 +299,7 @@ public final class LaneAssistController {
         hasSteerYaw = true;
         engaged = true;
         if (!wasEngaged) {
+            riderControl = false;
             if (suppressLockedMessage) {
                 suppressLockedMessage = false;
             } else {
@@ -399,9 +457,11 @@ public final class LaneAssistController {
             IntersectionScanner.Scan scan = IntersectionScanner.scan(view, chain, horse.getYRot(),
                     cfg.intersectionApproachBlocks, scannerOptions(cfg));
             if (scan != null) {
+                lastSeenScan = scan;
                 double moved = horizontalDistance(scan.junction().at().centerX(),
                         scan.junction().at().centerZ(), approachJunction.centerX(), approachJunction.centerZ());
                 if (moved <= 3.5D) {
+                    scan = applyJunctionMemory(level, scan, chain, horse.getYRot());
                     if (!scan.ambiguous()) {
                         logScan(scan, horse);
                         log("APPROACH resolved while walking");
@@ -588,6 +648,7 @@ public final class LaneAssistController {
         phase = Phase.NONE;
         manualJunction = null;
         suppressLockedMessage = false;
+        riderControl = false;
         engaged = false;
         hasSteerYaw = false;
         cornerShiftDown = 0;
@@ -621,6 +682,8 @@ public final class LaneAssistController {
         resolvedX = 0.0D;
         resolvedZ = 0.0D;
         suppressLockedMessage = false;
+        riderControl = false;
+        lastSeenScan = null;
         stillTicks = 0;
     }
 
@@ -631,13 +694,98 @@ public final class LaneAssistController {
     }
 
     private void logScan(IntersectionScanner.Scan scan, AbstractHorse horse) {
-        if (!LaneAssistConfig.get().debugLog) {
-            return;
-        }
-        log("SCAN junction={} chainIndex={} horse=({}, {}) arms={} outcome={} reason={}",
+        String line = String.format("[lane] SCAN junction=%s chainIndex=%d horse=(%s, %s) arms=%s outcome=%s reason=%s",
                 shortPos(scan.junction().at()), scan.junction().chainIndex(),
                 fmt(horse.getX()), fmt(horse.getZ()), armSummary(scan.arms()),
                 scan.ambiguous() ? "MANUAL" : "PICK", scan.reason());
+        lastScanLine = line;
+        if (LaneAssistConfig.get().debugLog) {
+            IceysHorseLaneAssist.LOGGER.info("{}", line);
+        }
+    }
+
+    private static boolean manualInputDown(Minecraft mc) {
+        return mc.options.keyUp.isDown() || mc.options.keyDown.isDown()
+                || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown();
+    }
+
+    /** The key the rider pressed to remember the current/nearby junction as "always go straight". */
+    private void rememberJunction(Minecraft mc, AbstractHorse horse, LaneAssistConfig.Data cfg, Level level) {
+        LanePath.GridPos target = null;
+        if (phase == Phase.COMMITTED && activeScan != null) {
+            target = activeScan.junction().at();
+        } else if (phase == Phase.APPROACH && approachScan != null) {
+            target = approachScan.junction().at();
+        } else if (phase == Phase.MANUAL && manualJunction != null) {
+            target = manualJunction.at();
+        } else if (lastSeenScan != null && horizontalDistance(horse.getX(), horse.getZ(),
+                lastSeenScan.junction().at().centerX(), lastSeenScan.junction().at().centerZ())
+                <= JUNCTION_REMEMBER_RANGE) {
+            target = lastSeenScan.junction().at();
+        }
+        if (target == null) {
+            // No recent scan nearby: do one on demand so the key also works right after mounting.
+            BlockPos start = PathProbe.pathUnder(horse);
+            if (start != null) {
+                LanePath.PathView view = view(level);
+                List<LanePath.GridPos> chain = LanePath.trace(view, grid(start), horse.getYRot(),
+                        traceOptions(cfg)).chain();
+                if (chain.size() >= 2) {
+                    IntersectionScanner.Scan scan = IntersectionScanner.scan(view, chain, horse.getYRot(),
+                            cfg.intersectionApproachBlocks, scannerOptions(cfg));
+                    if (scan != null) {
+                        lastSeenScan = scan;
+                        if (horizontalDistance(horse.getX(), horse.getZ(),
+                                scan.junction().at().centerX(), scan.junction().at().centerZ())
+                                <= JUNCTION_REMEMBER_RANGE) {
+                            target = scan.junction().at();
+                        }
+                    }
+                }
+            }
+        }
+        if (target == null) {
+            message(mc, "message.iceys-horse-lane-assist.junction_none");
+            log("REMEMBER no junction nearby horse=({}, {})", fmt(horse.getX()), fmt(horse.getZ()));
+            return;
+        }
+        String dimension = dimensionId(level);
+        boolean added = LaneAssistConfig.rememberStraight(dimension, target.x(), target.y(), target.z());
+        log("REMEMBER junction={} dimension={} added={}", shortPos(target), dimension, added);
+        message(mc, added ? "message.iceys-horse-lane-assist.junction_saved"
+                : "message.iceys-horse-lane-assist.junction_already_saved");
+    }
+
+    private static String dimensionId(Level level) {
+        return level.dimension().identifier().toString();
+    }
+
+    /** Apply a remembered "go straight" choice to a scan of that junction. */
+    private static IntersectionScanner.Scan applyJunctionMemory(Level level, IntersectionScanner.Scan scan,
+                                                                List<LanePath.GridPos> chain, float horseYaw) {
+        if (scan == null) {
+            return null;
+        }
+        LanePath.GridPos at = scan.junction().at();
+        if (!LaneAssistConfig.isRememberedStraight(dimensionId(level), at.x(), at.y(), at.z())) {
+            return scan;
+        }
+        float travelYaw = incomingYaw(chain, scan.junction().chainIndex(), horseYaw);
+        return IntersectionScanner.preferStraight(scan, travelYaw);
+    }
+
+    private static float incomingYaw(List<LanePath.GridPos> chain, int chainIndex, float fallbackYaw) {
+        int index = Math.max(0, Math.min(chainIndex, chain.size() - 1));
+        if (index > 0) {
+            LanePath.GridPos from = chain.get(index - 1);
+            LanePath.GridPos to = chain.get(index);
+            double dx = to.x() - from.x();
+            double dz = to.z() - from.z();
+            if (dx * dx + dz * dz > 1.0E-9D) {
+                return (float) Math.toDegrees(Math.atan2(-dx, dz));
+            }
+        }
+        return fallbackYaw;
     }
 
     private static String armSummary(List<IntersectionScanner.Arm> arms) {
@@ -719,7 +867,8 @@ public final class LaneAssistController {
                 Math.max(64, cfg.intersectionScanCells),
                 Math.max(0.0D, cfg.intersectionDecisionMargin),
                 cfg.gapBridgeBlocks, cfg.rampBudgetBlocks, cfg.maxStepUp, cfg.maxStepDown,
-                Math.max(1, cfg.intersectionMinArmBlocks));
+                Math.max(1, cfg.intersectionMinArmBlocks),
+                Math.max(0, cfg.intersectionMergeBlocks));
     }
 
     private static double horizontalDistance(double x1, double z1, double x2, double z2) {
@@ -776,14 +925,7 @@ public final class LaneAssistController {
         if (!LaneAssistConfig.get().showMessages) {
             return;
         }
-        String gait = switch (gear) {
-            case 1 -> "walk";
-            case 2 -> "trot";
-            case 3 -> "canter";
-            case 4 -> "gallop";
-            default -> "halt";
-        };
         mc.gui.chatListener().handleOverlay(
-                Component.translatable("message.icys-better-horses.gait." + gait));
+                Component.translatable("message.icys-better-horses.gait." + GaitPolicy.gaitName(gear)));
     }
 }

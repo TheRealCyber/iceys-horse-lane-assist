@@ -10,6 +10,7 @@ import net.minecraft.resources.Identifier;
 public final class IceysHorseLaneAssistClient implements ClientModInitializer {
 
     public static KeyMapping LANE_KEY;
+    public static KeyMapping MEMORY_KEY;
 
     @Override
     public void onInitializeClient() {
@@ -22,6 +23,13 @@ public final class IceysHorseLaneAssistClient implements ClientModInitializer {
                 InputConstants.KEY_L,
                 category));
 
+        MEMORY_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.iceys-horse-lane-assist.remember_junction",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_J,
+                category));
+
+        LaneAssistHud.register();
         ClientTickEvents.END_CLIENT_TICK.register(LaneAssistController.INSTANCE::tick);
     }
 }

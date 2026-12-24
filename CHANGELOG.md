@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.6.1
+
+- Settings screen polish:
+  - Every option title is always visible above (or beside, on very short windows) its slider/toggle, so nothing
+    needs hovering to understand. Tooltips still explain the details.
+  - Added a search box that filters settings across every tab (with a match count and mouse-wheel scrolling for
+    long results), plus a **Reset Tab** button that resets only the current tab. **Reset All** keeps saved
+    junctions.
+  - Feedback tab: **Copy last scan** copies the most recent `[lane] SCAN ...` line to the clipboard. The line is
+    now always recorded while playing, even when `debugLog` is off.
+  - Junctions tab: **Clear saved junctions** removes every remembered "always go straight" junction.
+- Junction memory ("always go straight"):
+  - New rebindable key (`J`, category `Iceys Horse Lane Assist`) remembers the current/nearby scanned junction
+    as always straight. Saved junctions persist in the config (`straightJunctions`) with dimension and position;
+    matches within 3 blocks horizontally / 2 vertically.
+  - At a remembered junction the scan automatically chooses the arm closest to the incoming travel direction,
+    even when the roads are tied, open-ended or a different road is longer.
+  - Config option: none needed; manage saved junctions from the Junctions tab.
+- Obstacle splitting:
+  - Outgoing arms that reconnect within `intersectionMergeBlocks` (default 16, 0 disables) of the junction are
+    merged into one road, so a lane split around a stall, post or small island is no longer treated as two
+    choices (and a simple split that rejoins is not a junction at all). Merge distance is checked from both
+    searches so a long loop that rejoins far away stays a real junction.
+  - New config option `intersectionMergeBlocks` (Junctions tab).
+- Manual W/A/S/D yield and gear speed cap:
+  - Pressing `W`, `A`, `S` or `D` while lane assist is steering immediately hands control back to the rider
+    (`Manual control - lane assist yielded`), restores the remembered gear, keeps lane assist armed, and marks
+    an in-progress approach/commit junction resolved. Releasing the keys lets armed lane assist re-engage once a
+    lane is caught. Manual junction mode keeps its own rules.
+  - New `capManualSpeedToGear` option (default on, Gears tab): while riding manually with W/A/S/D, top speed is
+    capped to the last selected Better Horses gait gear (for example canter stays canter instead of full vanilla
+    speed). Works whether lane assist is armed or off, via a `require = 0` hook on
+    `AbstractHorse.getRiddenSpeed`.
+- HUD state badge (`showHudBadge`, default on, Feedback tab): a small badge beside the hotbar shows `Armed`,
+  `Manual`, `Gallop capped` (Dangerous Mode off), and `Capped - canter` (etc.) when manual W/A/S/D speed is
+  being capped with lane assist off.
+- Tests: 38 passing - added tests for obstacle-split merging (near merge vs far rejoin), remembered-straight arm
+  override, manual speed-cap gear policy and gait names.
+- Docs: updated README, `docs/path-following.md`, `docs/development.md` and `docs/compatibility.md`.
+
 ## 0.6.0
 
 - Rolling manual mode at junctions (replaces the 0.5.0 halt):

@@ -31,10 +31,10 @@ import java.util.Set;
  */
 public final class IntersectionScanner {
 
-    /** Limits for one scan. */
+    /** Limits for one scan. {@code mergeBlocks} <= 0 disables obstacle-split merging. */
     public record Options(int maxScanBlocks, int maxScanCells, double decisionMargin,
                           int gapBridgeBlocks, int rampBudget, double maxStepUp,
-                          double maxStepDown, int minArmBlocks) {}
+                          double maxStepDown, int minArmBlocks, int mergeBlocks) {}
 
     /** One way out of a junction. {@code route} starts at the arm's first block. */
     public record Arm(LanePath.GridPos start, float yaw, int length, boolean truncated,
@@ -70,7 +70,10 @@ public final class IntersectionScanner {
     private record Bubble(List<Component> comps, Map<LanePath.GridPos, Integer> compOf,
                           Set<LanePath.GridPos> blocked) {}
 
-    private record PathResult(int length, boolean truncated, List<LanePath.GridPos> route) {}
+    private record PathResult(int length, boolean truncated, List<LanePath.GridPos> route,
+                              Map<LanePath.GridPos, Integer> reached) {}
+
+    private record ReachedArm(Arm arm, Map<LanePath.GridPos, Integer> reached) {}
 
     /**
      * Look for the first real junction along {@code chain} (up to
@@ -113,7 +116,41 @@ public final class IntersectionScanner {
                 chosenIndex = k;
             }
         }
-        return plan(view, found.get(chosenIndex), middle, options);
+        return plan(view, found.get(chosenIndex), foundIndices.get(chosenIndex), options);
+    }
+
+    /**
+     * Override a scan for a junction remembered as "always go straight": pick
+     * the arm whose heading is closest to the incoming travel direction,
+     * regardless of length, ties or open ends. Returns the scan unchanged when
+     * it has no arms.
+     */
+    public static Scan preferStraight(Scan scan, float travelYaw) {
+        if (scan == null || scan.arms().isEmpty()) {
+            return scan;
+        }
+        Arm best = null;
+        double bestDiff = Double.MAX_VALUE;
+        for (Arm arm : scan.arms()) {
+            double diff = Math.abs(wrapDegrees(arm.yaw() - travelYaw));
+            if (best == null || diff < bestDiff - 1.0E-3D
+                    || (Math.abs(diff - bestDiff) <= 1.0E-3D && arm.length() > best.length())) {
+                best = arm;
+                bestDiff = diff;
+            }
+        }
+        String reason = String.format(java.util.Locale.ROOT,
+                "remembered straight: arm yaw=%.0f len=%d (incoming yaw=%.0f, off by %.0f deg)",
+                best.yaw(), best.length(), travelYaw, bestDiff);
+        return new Scan(scan.junction(), scan.arms(), best, false, reason);
+    }
+
+    private static float wrapDegrees(float degrees) {
+        float wrapped = (degrees + 180.0F) % 360.0F;
+        if (wrapped < 0.0F) {
+            wrapped += 360.0F;
+        }
+        return wrapped - 180.0F;
     }
 
     private static Classification classify(LanePath.PathView view, List<LanePath.GridPos> chain,
@@ -243,7 +280,7 @@ public final class IntersectionScanner {
             blocked.addAll(component.seeds());
         }
 
-        List<Arm> arms = new ArrayList<>();
+        List<ReachedArm> reachedArms = new ArrayList<>();
         for (Component component : classification.comps()) {
             if (component.id() == classification.incoming()) {
                 continue;
@@ -259,7 +296,15 @@ public final class IntersectionScanner {
                 continue;
             }
             float yaw = (float) Math.toDegrees(Math.atan2(-direction[0], direction[1]));
-            arms.add(new Arm(component.start(), yaw, result.length(), result.truncated(), result.route()));
+            Arm arm = new Arm(component.start(), yaw, result.length(), result.truncated(), result.route());
+            reachedArms.add(new ReachedArm(arm, result.reached()));
+        }
+        // Arms that reconnect near the junction are one road split around an
+        // obstacle (a stall, post or small island), not two separate choices.
+        reachedArms = mergeReconnectingArms(reachedArms, classification.center(), options.mergeBlocks());
+        List<Arm> arms = new ArrayList<>();
+        for (ReachedArm reached : reachedArms) {
+            arms.add(reached.arm());
         }
         if (arms.size() < 2) {
             return null;
@@ -292,6 +337,92 @@ public final class IntersectionScanner {
         }
         Junction junction = new Junction(chainIndex, classification.center(), List.copyOf(arms));
         return new Scan(junction, List.copyOf(arms), chosen, ambiguous, reason);
+    }
+
+    /**
+     * Merge groups of arms whose explored lane regions meet again within
+     * {@code mergeBlocks} of the junction. A merged arm keeps the longest
+     * route's length, route, heading and start, and is open-ended if any part
+     * of the group was.
+     */
+    private static List<ReachedArm> mergeReconnectingArms(List<ReachedArm> arms,
+                                                           LanePath.GridPos center,
+                                                           int mergeBlocks) {
+        if (mergeBlocks <= 0 || arms.size() < 2) {
+            return arms;
+        }
+        boolean[] used = new boolean[arms.size()];
+        List<ReachedArm> merged = new ArrayList<>();
+        for (int i = 0; i < arms.size(); i++) {
+            if (used[i]) {
+                continue;
+            }
+            List<Integer> group = new ArrayList<>();
+            Map<LanePath.GridPos, Integer> groupReached = new HashMap<>(arms.get(i).reached());
+            group.add(i);
+            used[i] = true;
+            boolean grew = true;
+            while (grew) {
+                grew = false;
+                for (int j = 0; j < arms.size(); j++) {
+                    if (used[j]) {
+                        continue;
+                    }
+                    if (reconnects(groupReached, arms.get(j).reached(), center, mergeBlocks)) {
+                        used[j] = true;
+                        group.add(j);
+                        arms.get(j).reached().forEach((pos, dist) ->
+                                groupReached.merge(pos, dist, Math::min));
+                        grew = true;
+                    }
+                }
+            }
+            if (group.size() == 1) {
+                merged.add(arms.get(i));
+                continue;
+            }
+            ReachedArm best = arms.get(group.get(0));
+            boolean truncated = false;
+            for (int index : group) {
+                ReachedArm candidate = arms.get(index);
+                truncated |= candidate.arm().truncated();
+                if (candidate.arm().length() > best.arm().length()
+                        || (candidate.arm().length() == best.arm().length()
+                        && candidate.arm().yaw() < best.arm().yaw())) {
+                    best = candidate;
+                }
+            }
+            Arm base = best.arm();
+            Arm combined = new Arm(base.start(), base.yaw(), base.length(), truncated, base.route());
+            merged.add(new ReachedArm(combined, Map.copyOf(groupReached)));
+        }
+        return merged;
+    }
+
+    /**
+     * Two arms reconnect when both searches reach the same lane cell within
+     * {@code mergeBlocks} of their own start, and that cell is near the
+     * junction. Requiring both search distances keeps a long loop that rejoins
+     * far away from merging just because each search eventually walks back up
+     * the other arm.
+     */
+    private static boolean reconnects(Map<LanePath.GridPos, Integer> first,
+                                      Map<LanePath.GridPos, Integer> second,
+                                      LanePath.GridPos center, int mergeBlocks) {
+        Map<LanePath.GridPos, Integer> smaller = first.size() <= second.size() ? first : second;
+        Map<LanePath.GridPos, Integer> larger = smaller == first ? second : first;
+        for (Map.Entry<LanePath.GridPos, Integer> entry : smaller.entrySet()) {
+            Integer other = larger.get(entry.getKey());
+            if (other == null) {
+                continue;
+            }
+            LanePath.GridPos pos = entry.getKey();
+            if (entry.getValue() <= mergeBlocks && other <= mergeBlocks
+                    && distance(center, pos) <= mergeBlocks + 2.0D) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<LanePath.GridPos> rawNeighbors(LanePath.PathView view,
@@ -419,7 +550,12 @@ public final class IntersectionScanner {
                 route.add(cell.pos());
             }
             java.util.Collections.reverse(route);
-            return new PathResult(farthest.distance(), truncated, List.copyOf(route));
+            Map<LanePath.GridPos, Integer> reached = new HashMap<>();
+            for (StepState cell : states.values()) {
+                reached.put(cell.pos(), cell.distance());
+            }
+            return new PathResult(farthest.distance(), truncated, List.copyOf(route),
+                    Map.copyOf(reached));
         }
 
         private record CandidateSet(List<StepState> cells, boolean unknown) {

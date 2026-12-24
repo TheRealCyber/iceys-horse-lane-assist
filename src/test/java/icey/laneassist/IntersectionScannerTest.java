@@ -22,8 +22,9 @@ class IntersectionScannerTest {
     private static final float EAST = -90.0F;  // facing +X
     private static final LanePath.TraceOptions TRACE =
             new LanePath.TraceOptions(12, 0, 4, 1.0D, 2.0D);
+    private static final int MERGE_BLOCKS = 16;
     private static final IntersectionScanner.Options SCAN =
-            new IntersectionScanner.Options(64, 2048, 2.0D, 0, 4, 1.0D, 2.0D, 2);
+            new IntersectionScanner.Options(64, 2048, 2.0D, 0, 4, 1.0D, 2.0D, 2, MERGE_BLOCKS);
 
     /** Synthetic lane grid with path, slab-ramp and "unloaded" cells. */
     private static final class TestView implements LanePath.PathView {
@@ -90,7 +91,11 @@ class IntersectionScannerTest {
     }
 
     private static IntersectionScanner.Options withBlocks(int maxBlocks) {
-        return new IntersectionScanner.Options(maxBlocks, 2048, 2.0D, 0, 4, 1.0D, 2.0D, 2);
+        return new IntersectionScanner.Options(maxBlocks, 2048, 2.0D, 0, 4, 1.0D, 2.0D, 2, MERGE_BLOCKS);
+    }
+
+    private static IntersectionScanner.Options withMerge(int mergeBlocks) {
+        return new IntersectionScanner.Options(64, 2048, 2.0D, 0, 4, 1.0D, 2.0D, 2, mergeBlocks);
     }
 
     @Test
@@ -277,13 +282,77 @@ class IntersectionScannerTest {
         view.horizontal(2, 8, 3);    // top of loop
         view.vertical(8, 3, 8);      // east side of loop
         view.horizontal(3, 8, 8);    // bottom of loop
-        IntersectionScanner.Scan scan = scan(view, 2, 14, NORTH);
+        // Loop merging is off so the two sides of the loop stay separate arms
+        // and the search itself is what has to stay bounded.
+        IntersectionScanner.Scan scan = scan(view, 2, 14, NORTH, withMerge(0));
 
         assertNotNull(scan);
         assertEquals(2, scan.arms().size());
         for (IntersectionScanner.Arm arm : scan.arms()) {
             assertTrue(arm.length() > 2 && arm.length() < 20);
         }
+    }
+
+    @Test
+    void armsThatRejoinAroundAnObstacleCountAsOneRoad() {
+        TestView view = new TestView();
+        view.vertical(0, 12, 18);    // stem, horse faces north from z=18
+        // Road ahead splits around an obstacle at x=0, z=4..11 and rejoins at z=3.
+        view.vertical(-1, 4, 11);
+        view.vertical(1, 4, 11);
+        view.paths.add(new LanePath.GridPos(0, 0, 3));
+        view.vertical(0, 0, 3);
+
+        IntersectionScanner.Scan unmerged = scan(view, 0, 18, NORTH, withMerge(0));
+        assertNotNull(unmerged);
+        assertEquals(2, unmerged.arms().size());
+        assertTrue(unmerged.ambiguous());
+
+        // The two halves are one road split around the obstacle, so with
+        // merging on there is only one way out and no junction at all.
+        assertNull(scan(view, 0, 18, NORTH, withMerge(MERGE_BLOCKS)));
+    }
+
+    @Test
+    void rejoinFartherThanMergeDistanceStaysAJunction() {
+        TestView view = new TestView();
+        view.vertical(0, 22, 28);
+        view.vertical(-1, 14, 21);
+        view.vertical(1, 14, 21);
+        view.paths.add(new LanePath.GridPos(0, 0, 13));
+        view.vertical(0, 0, 13);
+
+        IntersectionScanner.Scan scan = scan(view, 0, 28, NORTH, withMerge(4));
+        assertNotNull(scan);
+        assertEquals(2, scan.arms().size());
+        assertTrue(scan.ambiguous());
+    }
+
+    @Test
+    void rememberedStraightPicksClosestHeadingOverLongerArms() {
+        LanePath.GridPos at = new LanePath.GridPos(0, 0, 0);
+        IntersectionScanner.Arm straight =
+                new IntersectionScanner.Arm(at, NORTH, 5, false, List.of());
+        IntersectionScanner.Arm east =
+                new IntersectionScanner.Arm(at, EAST, 30, false, List.of());
+        IntersectionScanner.Arm west =
+                new IntersectionScanner.Arm(at, 90.0F, 20, false, List.of());
+        IntersectionScanner.Junction junction =
+                new IntersectionScanner.Junction(3, at, List.of(east, west, straight));
+        IntersectionScanner.Scan scan =
+                new IntersectionScanner.Scan(junction, junction.arms(), null, true, "tie");
+
+        IntersectionScanner.Scan straightScan = IntersectionScanner.preferStraight(scan, NORTH);
+        assertFalse(straightScan.ambiguous());
+        assertEquals(straight, straightScan.chosen());
+        assertEquals(NORTH, straightScan.chosen().yaw());
+        assertTrue(straightScan.reason().contains("remembered straight"));
+
+        IntersectionScanner.Scan eastScan = IntersectionScanner.preferStraight(scan, EAST + 5.0F);
+        assertFalse(eastScan.ambiguous());
+        assertEquals(east, eastScan.chosen());
+
+        assertNull(IntersectionScanner.preferStraight(null, NORTH));
     }
 
     @Test

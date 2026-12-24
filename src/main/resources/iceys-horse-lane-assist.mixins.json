@@ -3,6 +3,7 @@
 	"package": "icey.laneassist.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
+		"AbstractHorseSpeedMixin",
 		"BhHorseSteeringMixin"
 	],
 	"injectors": {

@@ -8,6 +8,8 @@ import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Simple JSON config. Values are plain fields on {@link Data} so Gson can
@@ -34,6 +36,9 @@ public final class LaneAssistConfig {
                     Data loaded = GSON.fromJson(reader, Data.class);
                     if (loaded != null) {
                         data = loaded;
+                        if (data.straightJunctions == null) {
+                            data.straightJunctions = new ArrayList<>();
+                        }
                     }
                 }
             } else {
@@ -65,6 +70,62 @@ public final class LaneAssistConfig {
     public static void apply(Data updated) {
         data = copyOf(updated);
         save();
+    }
+
+    /** Horizontal radius (blocks) within which two junction centres are the same junction. */
+    public static final double JUNCTION_MATCH_RADIUS = 3.0D;
+    /** Vertical tolerance (blocks) for matching a remembered junction. */
+    public static final int JUNCTION_MATCH_Y = 2;
+
+    /** Remember the junction at {@code pos} as "always go straight". Returns false if already saved. */
+    public static boolean rememberStraight(String dimension, int x, int y, int z) {
+        if (data.straightJunctions == null) {
+            data.straightJunctions = new ArrayList<>();
+        }
+        if (findStraight(dimension, x, y, z) != null) {
+            return false;
+        }
+        data.straightJunctions.add(new JunctionMark(dimension, x, y, z));
+        save();
+        return true;
+    }
+
+    public static boolean isRememberedStraight(String dimension, int x, int y, int z) {
+        return findStraight(dimension, x, y, z) != null;
+    }
+
+    private static JunctionMark findStraight(String dimension, int x, int y, int z) {
+        if (data.straightJunctions == null) {
+            return null;
+        }
+        for (JunctionMark mark : data.straightJunctions) {
+            if (mark == null || !dimension.equals(mark.dimension) || Math.abs(mark.y - y) > JUNCTION_MATCH_Y) {
+                continue;
+            }
+            double dx = mark.x - x;
+            double dz = mark.z - z;
+            if (dx * dx + dz * dz <= JUNCTION_MATCH_RADIUS * JUNCTION_MATCH_RADIUS) {
+                return mark;
+            }
+        }
+        return null;
+    }
+
+    /** One junction the rider asked lane assist to always take straight. */
+    public static final class JunctionMark {
+        public String dimension = "";
+        public int x;
+        public int y;
+        public int z;
+
+        public JunctionMark() {}
+
+        public JunctionMark(String dimension, int x, int y, int z) {
+            this.dimension = dimension;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
     }
 
     public static final class Data {
@@ -135,11 +196,30 @@ public final class LaneAssistConfig {
         /** Distance (in blocks) from the junction that counts as clear of it. */
         public double intersectionClearBlocks = 5.0D;
 
+        /**
+         * Outgoing arms that reconnect within this many blocks of the junction
+         * are one road split around an obstacle, not two choices. 0 disables merging.
+         */
+        public int intersectionMergeBlocks = 16;
+
         /** Lane blocks ahead needed before manual riding counts as a road again. */
         public int manualPathMinBlocks = 4;
 
         /** Ticks without progress before lane assist releases the horse. */
         public int stuckReleaseTicks = 40;
+
+        /**
+         * Cap manual W/A/S/D riding speed to the last selected gear (for example
+         * canter stays canter instead of full vanilla speed). Also applies while
+         * lane assist is disarmed.
+         */
+        public boolean capManualSpeedToGear = true;
+
+        /** Show the small state badge next to the hotbar (Armed / Manual / Capped). */
+        public boolean showHudBadge = true;
+
+        /** Junctions the rider marked with the remember-junction key (always go straight). */
+        public List<JunctionMark> straightJunctions = new ArrayList<>();
 
         /** Spawn particles along the traced path (dev aid). */
         public boolean debugParticles = false;
